@@ -107,8 +107,10 @@ export function ProductProvider({ children }) {
         );
 
         if (Array.isArray(prod.variants) && prod.variants.length > 0 && targetVariant) {
+          const targetClean = targetVariant.trim().toLowerCase();
           updatedVariants = prod.variants.map(v => {
-            if (v.name === targetVariant || (item.name && item.name.includes(`(${v.name})`))) {
+            const vName = (v.name || '').trim().toLowerCase();
+            if (vName === targetClean || (item.name && item.name.toLowerCase().includes(`(${vName})`))) {
               const currentVarStock = parseInt(v.stock !== undefined ? v.stock : prod.stock, 10) || 0;
               return {
                 ...v,
@@ -152,8 +154,10 @@ export function ProductProvider({ children }) {
         );
 
         if (Array.isArray(prod.variants) && prod.variants.length > 0 && targetVariant) {
+          const targetClean = targetVariant.trim().toLowerCase();
           updatedVariants = prod.variants.map(v => {
-            if (v.name === targetVariant || (item.name && item.name.includes(`(${v.name})`))) {
+            const vName = (v.name || '').trim().toLowerCase();
+            if (vName === targetClean || (item.name && item.name.toLowerCase().includes(`(${vName})`))) {
               const currentVarStock = parseInt(v.stock !== undefined ? v.stock : prod.stock, 10) || 0;
               return {
                 ...v,

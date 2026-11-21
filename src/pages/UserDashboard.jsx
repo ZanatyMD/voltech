@@ -36,7 +36,7 @@ export default function UserDashboard() {
     if (!cancellingOrderId) return;
     const orderToCancel = orders.find(o => o.id === cancellingOrderId);
     if (orderToCancel) {
-      if (orderToCancel.stockDeducted !== false && !orderToCancel.stockRestored) {
+      if (!orderToCancel.stockRestored) {
         await restoreStockForItems(orderToCancel.items);
       }
       await updateOrder(cancellingOrderId, { 
@@ -106,23 +106,23 @@ export default function UserDashboard() {
                   }}>
                     {t.user_payment_label} {order.paymentMethod === 'vodafone_cash' ? `📱 ${t.cart_vodafone_cash}` : order.paymentMethod === 'instapay' ? `💳 ${t.cart_instapay}` : `💵 ${t.cart_cash}`}
                   </span>
-                  {(order.isProjectAssembly || (order.projectAssemblyFee && order.projectAssemblyFee > 0)) && (
-                    <span style={{
-                      fontSize: '0.72rem',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      background: 'rgba(126, 200, 67, 0.12)',
-                      color: 'var(--volt-green)',
-                      border: '1px solid rgba(126, 200, 67, 0.3)',
-                      marginTop: '4px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      width: 'fit-content'
-                    }}>
-                      <Wrench size={12} /> {t.checkout_assembly_title || 'Project Assembly Included'} (+{t.egp} {order.projectAssemblyFee || 0})
-                    </span>
-                  )}
+                    {(order.isProjectAssembly || (order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0)) && (
+                      <span style={{
+                        fontSize: '0.72rem',
+                        padding: '2px 8px',
+                        borderRadius: '6px',
+                        background: 'rgba(126, 200, 67, 0.12)',
+                        color: 'var(--volt-green)',
+                        border: '1px solid rgba(126, 200, 67, 0.3)',
+                        marginTop: '4px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        width: 'fit-content'
+                      }}>
+                        <Wrench size={12} /> {t.checkout_assembly_title || 'Project Assembly'}: {order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0 ? `+${t.egp} ${order.projectAssemblyFee}` : (t.checkout_assembly_pending || 'Will tell you the price soon')}
+                      </span>
+                    )}
                 </div>
                 <div className="order-total-price">
                   {t.egp} {order.total.toFixed(2)}

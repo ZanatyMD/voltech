@@ -325,10 +325,16 @@ function CartDrawer() {
                   ))}
                 </div>
 
-                {(placedOrder.isProjectAssembly || (placedOrder.projectAssemblyFee && placedOrder.projectAssemblyFee > 0)) && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--volt-green)', padding: '4px 0' }}>
+                {(placedOrder.isProjectAssembly || (placedOrder.projectAssemblyFee && Number(placedOrder.projectAssemblyFee) > 0)) && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--volt-green)', padding: '4px 0', gap: '8px' }}>
                     <span>🔧 {t.checkout_assembly_title || 'Project Assembly'}</span>
-                    <span>+{t.egp} {Number(placedOrder.projectAssemblyFee).toFixed(2)}</span>
+                    {placedOrder.projectAssemblyFee && Number(placedOrder.projectAssemblyFee) > 0 ? (
+                      <span>+{t.egp} {Number(placedOrder.projectAssemblyFee).toFixed(2)}</span>
+                    ) : (
+                      <span style={{ fontSize: '0.74rem', color: 'var(--volt-yellow)', background: 'rgba(245, 200, 66, 0.15)', border: '1px solid rgba(245, 200, 66, 0.3)', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
+                        {t.checkout_assembly_pending || 'Will tell you the price soon'}
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -490,12 +496,18 @@ function CartDrawer() {
                       )}
                     </div>
                   )}
-                  {isProjectAssembly && currentAssemblyFee > 0 && (
+                  {isProjectAssembly && (
                     <div className="summary-row assembly-fee-row" style={{ color: 'var(--volt-green)' }}>
                       <span>{t.checkout_assembly_label || 'Project Assembly:'}</span>
-                      <span className="shipping-badge" style={{ background: 'rgba(126, 200, 67, 0.15)', color: 'var(--volt-green)', border: '1px solid rgba(126, 200, 67, 0.3)' }}>
-                        +{t.egp} {currentAssemblyFee.toFixed(2)}
-                      </span>
+                      {currentAssemblyFee > 0 ? (
+                        <span className="shipping-badge" style={{ background: 'rgba(126, 200, 67, 0.15)', color: 'var(--volt-green)', border: '1px solid rgba(126, 200, 67, 0.3)' }}>
+                          +{t.egp} {currentAssemblyFee.toFixed(2)}
+                        </span>
+                      ) : (
+                        <span className="shipping-pending-badge" style={{ background: 'rgba(245, 200, 66, 0.15)', color: 'var(--volt-yellow)', border: '1px solid rgba(245, 200, 66, 0.3)', padding: '2px 8px', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 600 }}>
+                          {t.checkout_assembly_pending || 'Will tell you the price soon'}
+                        </span>
+                      )}
                     </div>
                   )}
                   {paymentMethod === 'vodafone_cash' && vodafoneFee > 0 && (
@@ -654,7 +666,7 @@ function CartDrawer() {
                               checked={isProjectAssembly} 
                               onChange={() => setIsProjectAssembly(true)} 
                             />
-                            {t.checkout_assembly_yes || 'Yes, assemble it'} {currentAssemblyFee > 0 ? `(+${t.egp} ${currentAssemblyFee})` : ''}
+                            {t.checkout_assembly_yes || 'Yes, assemble it'} ({currentAssemblyFee > 0 ? `+${t.egp} ${currentAssemblyFee}` : (t.checkout_assembly_pending || 'Will tell you the price soon')})
                           </label>
                         </div>
                       </div>

@@ -203,6 +203,7 @@ const en = {
   checkout_assembly_yes: 'Yes, Assemble It',
   checkout_assembly_no: 'No Thanks',
   checkout_assembly_label: 'Project Assembly:',
+  checkout_assembly_pending: 'Will tell you the price soon',
   cart_download_receipt: 'Download Receipt (PDF)',
 
   // Product Grid

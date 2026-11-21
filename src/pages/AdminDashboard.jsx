@@ -177,7 +177,7 @@ function AdminDashboard() {
   const handleStatusChange = async (order, newStatus) => {
     try {
       if (newStatus === 'Cancelled') {
-        if (order.stockDeducted !== false && !order.stockRestored) {
+        if (!order.stockRestored) {
           await restoreStockForItems(order.items);
         }
         await updateOrder(order.id, {
@@ -277,9 +277,16 @@ function AdminDashboard() {
   };
 
   const handleReturnedOrder = async (order) => {
-    if (window.confirm(`Mark order from "${order.customerName}" as Returned?`)) {
+    if (window.confirm(`Mark order from "${order.customerName}" as Returned? Items will be returned to stock.`)) {
       try {
-        await updateOrderStatus(order.id, 'Returned');
+        if (!order.stockRestored) {
+          await restoreStockForItems(order.items);
+        }
+        await updateOrder(order.id, {
+          status: 'Returned',
+          stockRestored: true,
+          stockDeducted: false
+        });
       } catch (error) {
         console.error("Failed to update order:", error);
         alert("Failed to update order.");
@@ -315,8 +322,11 @@ function AdminDashboard() {
   };
 
   const handleDeleteOrder = async (order) => {
-    if (window.confirm(`Delete order from "${order.customerName}"? This cannot be undone.`)) {
+    if (window.confirm(`Delete order from "${order.customerName}"? Any non-restored items will automatically return to stock.`)) {
       try {
+        if (!order.stockRestored && order.status !== 'Cancelled') {
+          await restoreStockForItems(order.items);
+        }
         await deleteOrder(order.id);
       } catch (error) {
         console.error("Failed to delete order:", error);
@@ -329,6 +339,11 @@ function AdminDashboard() {
     if (window.confirm('Are you sure you want to DELETE ALL orders? This cannot be undone!')) {
       if (window.confirm('This is your LAST warning. All order history will be permanently lost. Continue?')) {
         try {
+          for (const order of orders) {
+            if (!order.stockRestored && order.status !== 'Cancelled') {
+              await restoreStockForItems(order.items);
+            }
+          }
           await deleteAllOrders();
         } catch (error) {
           console.error("Failed to delete all orders:", error);
@@ -1085,7 +1100,7 @@ function AdminDashboard() {
                       {order.paymentMethod === 'instapay' && '💳 InstaPay'}
                       {(!order.paymentMethod || order.paymentMethod === 'cash') && '💵 Cash'}
                     </span>
-                    {(order.isProjectAssembly || (order.projectAssemblyFee && order.projectAssemblyFee > 0)) && (
+                    {(order.isProjectAssembly || (order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0)) && (
                       <span style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -1099,7 +1114,7 @@ function AdminDashboard() {
                         border: '1px solid rgba(126, 200, 67, 0.3)',
                         marginLeft: '6px'
                       }}>
-                        <Wrench size={12} /> Project Assembly (+EGP {order.projectAssemblyFee || 0})
+                        <Wrench size={12} /> Project Assembly: {order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0 ? `+EGP ${order.projectAssemblyFee}` : 'Price Pending (Will tell customer soon)'}
                       </span>
                     )}
                   </div>
@@ -1180,13 +1195,18 @@ function AdminDashboard() {
                         <span className="order-item-price">EGP {order.deliveryFee.toFixed(2)}</span>
                       </div>
                     )}
-                    {(order.isProjectAssembly || (order.projectAssemblyFee && order.projectAssemblyFee > 0)) && (
+                    {(order.isProjectAssembly || (order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0)) && (
                       <div className="order-item-row" style={{ marginTop: '6px', paddingTop: '6px', borderTop: '1px solid var(--border-color)', color: 'var(--volt-green)' }}>
                         <span className="order-item-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <Wrench size={14} /> Project Assembly Service
                         </span>
                         <span className="order-item-qty"></span>
-                        <span className="order-item-price">EGP {(parseFloat(order.projectAssemblyFee) || 0).toFixed(2)}</span>
+                        <span className="order-item-price">
+                          {order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0 
+                            ? `EGP ${(parseFloat(order.projectAssemblyFee) || 0).toFixed(2)}`
+                            : <span style={{ color: 'var(--volt-yellow)', fontSize: '0.8rem' }}>Will tell customer price soon</span>
+                          }
+                        </span>
                       </div>
                     )}
                   </div>

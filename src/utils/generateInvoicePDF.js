@@ -217,7 +217,13 @@ export const generateInvoicePDF = (order) => {
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...green);
     doc.text('Project Assembly:', pageWidth - 80, currentY);
-    doc.text(`EGP ${assemblyFee.toFixed(2)}`, pageWidth - 14, currentY, { align: 'right' });
+    if (assemblyFee > 0) {
+      doc.text(`EGP ${assemblyFee.toFixed(2)}`, pageWidth - 14, currentY, { align: 'right' });
+    } else {
+      doc.setFontSize(8);
+      doc.text('Price to be confirmed soon', pageWidth - 14, currentY, { align: 'right' });
+      doc.setFontSize(9);
+    }
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 100, 100);
     currentY += 7;

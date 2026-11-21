@@ -203,6 +203,7 @@ const ar = {
   checkout_assembly_yes: 'أيوه، جمعوه',
   checkout_assembly_no: 'لا شكراً',
   checkout_assembly_label: 'تجميع المشروع:',
+  checkout_assembly_pending: 'سيتم إبلاغك بالسعر قريباً',
   cart_download_receipt: 'تحميل الفاتورة (PDF)',
 
   // Product Grid
