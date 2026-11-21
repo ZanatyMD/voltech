@@ -1,6 +1,7 @@
 const en = {
   // Navbar
   nav_home: 'Home',
+  nav_projects: 'Projects',
   nav_about: 'About Us',
   nav_login: 'Login',
   nav_orders: 'Orders',
@@ -197,13 +198,14 @@ const en = {
   checkout_confirm_msg: 'Are you sure you want to place this order?',
   checkout_confirm_yes: 'Yes, Place Order',
   checkout_confirm_no: 'No, Go Back',
-  checkout_assembly_title: 'Project Assembly Service',
-  checkout_assembly_msg: 'Would you like us to assemble the entire project for you?',
-  checkout_assembly_fee: 'Assembly Fee:',
-  checkout_assembly_yes: 'Yes, Assemble It',
-  checkout_assembly_no: 'No Thanks',
-  checkout_assembly_label: 'Project Assembly:',
-  checkout_assembly_pending: 'Will tell you the price soon',
+  projects_my_projects: 'My Projects',
+  projects_tab_store: 'Store Orders',
+  projects_tab_custom: 'Project Orders',
+  projects_pending_price: 'Price Pending — We will set the price soon',
+  projects_download_pdf: 'Download Project Invoice (PDF)',
+  projects_no_projects: 'No project requests submitted yet',
+  projects_no_projects_desc: 'Start by describing your project idea and our engineering team will build and price it for you.',
+  projects_submit_new: 'Submit a New Project',
   cart_download_receipt: 'Download Receipt (PDF)',
 
   // Product Grid

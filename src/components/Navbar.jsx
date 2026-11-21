@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
-import { Zap, Shield, LogOut, ShoppingCart, Home, LogIn, ListOrdered, Package, Info, Sun, Moon } from 'lucide-react';
+import { Zap, Shield, LogOut, ShoppingCart, Home, LogIn, ListOrdered, Package, Info, Sun, Moon, FolderKanban } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import SmartSearch from './SmartSearch';
@@ -82,6 +82,10 @@ function Navbar() {
                 <Home size={15} />
                 <span>{t.nav_home}</span>
               </a>
+              <Link to="/projects" className={`nav-link ${location.pathname === '/projects' ? 'active' : ''}`}>
+                <FolderKanban size={15} />
+                <span>{t.nav_projects || 'Projects'}</span>
+              </Link>
               <Link to="/about" className={`nav-link ${location.pathname === '/about' ? 'active' : ''}`}>
                 <Info size={15} />
                 <span>{t.nav_about}</span>

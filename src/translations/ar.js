@@ -1,6 +1,7 @@
 const ar = {
   // Navbar
   nav_home: 'الرئيسية',
+  nav_projects: 'المشاريع',
   nav_about: 'من نحن',
   nav_login: 'تسجيل الدخول',
   nav_orders: 'طلباتي',
@@ -197,13 +198,14 @@ const ar = {
   checkout_confirm_msg: 'هل أنت متأكد إنك عايز تأكد الطلب ده؟',
   checkout_confirm_yes: 'أيوه، أكد الطلب',
   checkout_confirm_no: 'لا، رجوع',
-  checkout_assembly_title: 'خدمة تجميع المشروع',
-  checkout_assembly_msg: 'عايز نجمعلك المشروع كله؟',
-  checkout_assembly_fee: 'رسوم التجميع:',
-  checkout_assembly_yes: 'أيوه، جمعوه',
-  checkout_assembly_no: 'لا شكراً',
-  checkout_assembly_label: 'تجميع المشروع:',
-  checkout_assembly_pending: 'سيتم إبلاغك بالسعر قريباً',
+  projects_my_projects: 'مشاريعي الخاصة',
+  projects_tab_store: 'طلبات المتجر',
+  projects_tab_custom: 'طلبات المشاريع',
+  projects_pending_price: 'سيتم تحديد وتسعير المشروع قريباً',
+  projects_download_pdf: 'تحميل فاتورة المشروع (PDF)',
+  projects_no_projects: 'لا توجد مشاريع مقدمة حتى الآن',
+  projects_no_projects_desc: 'ابدأ الآن بتقديم فكرة مشروعك وفريقنا الهندسي هيقوم بتنفيذه وتسعيره.',
+  projects_submit_new: 'تقديم مشروع جديد',
   cart_download_receipt: 'تحميل الفاتورة (PDF)',
 
   // Product Grid

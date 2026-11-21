@@ -5,7 +5,7 @@ import { useProducts } from '../context/ProductContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { showToast } from './Toast';
-import { X, Minus, Plus, Trash2, Send, Loader, CheckCircle, Wrench, Download } from 'lucide-react';
+import { X, Minus, Plus, Trash2, Send, Loader, CheckCircle, Download } from 'lucide-react';
 import { generateInvoicePDF } from '../utils/generateInvoicePDF';
 import AuthModal from './AuthModal';
 import vodafoneLogo from '../assets/vodafone-cash-logo.png';
@@ -14,7 +14,7 @@ import './CartDrawer.css';
 
 function CartDrawer() {
   const { cartItems, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, updateCustomSpecification, cartTotal, clearCart } = useCart();
-  const { addOrder, damiettaShippingFee, projectAssemblyFee } = useOrders();
+  const { addOrder, damiettaShippingFee } = useOrders();
   const { deductStockForItems } = useProducts();
   const { user } = useAuth();
   const { t, isArabic } = useLanguage();
@@ -24,7 +24,6 @@ function CartDrawer() {
   const [isDelivery, setIsDelivery] = useState(false);
   const [deliveryType, setDeliveryType] = useState('damietta'); // 'damietta' or 'outside'
   const [deliveryLocation, setDeliveryLocation] = useState('');
-  const [isProjectAssembly, setIsProjectAssembly] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showThankYou, setShowThankYou] = useState(false);
@@ -63,12 +62,8 @@ function CartDrawer() {
   const currentDeliveryFee = isDelivery 
     ? (deliveryType === 'damietta' ? safeDamiettaFee : 0) 
     : 0;
-
-  const currentAssemblyFee = isProjectAssembly 
-    ? (typeof projectAssemblyFee === 'number' ? projectAssemblyFee : (parseFloat(projectAssemblyFee) || 0)) 
-    : 0;
   
-  const baseOrderTotal = (Number(cartTotal) || 0) + currentDeliveryFee + currentAssemblyFee;
+  const baseOrderTotal = (Number(cartTotal) || 0) + currentDeliveryFee;
   const vodafoneFee = paymentMethod === 'vodafone_cash' ? Math.round(baseOrderTotal * 0.01 * 100) / 100 : 0;
   const finalOrderTotal = baseOrderTotal + vodafoneFee;
 
@@ -119,8 +114,6 @@ function CartDrawer() {
         deliveryZone: isDelivery ? (deliveryType === 'damietta' ? 'New Damietta' : 'Outside New Damietta') : 'Store Pickup',
         deliveryLocation: isDelivery ? deliveryLocation : 'Store Pickup',
         deliveryFee: currentDeliveryFee,
-        isProjectAssembly,
-        projectAssemblyFee: currentAssemblyFee,
         paymentFee: vodafoneFee,
         shippingPending: isOutside,
         paymentMethod,
@@ -165,7 +158,6 @@ function CartDrawer() {
       setCustomerPhone('');
       setDeliveryLocation('');
       setIsDelivery(false);
-      setIsProjectAssembly(false);
       setPaymentMethod('cash');
 
     } catch (error) {
@@ -325,19 +317,6 @@ function CartDrawer() {
                   ))}
                 </div>
 
-                {(placedOrder.isProjectAssembly || (placedOrder.projectAssemblyFee && Number(placedOrder.projectAssemblyFee) > 0)) && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--volt-green)', padding: '4px 0', gap: '8px' }}>
-                    <span>🔧 {t.checkout_assembly_title || 'Project Assembly'}</span>
-                    {placedOrder.projectAssemblyFee && Number(placedOrder.projectAssemblyFee) > 0 ? (
-                      <span>+{t.egp} {Number(placedOrder.projectAssemblyFee).toFixed(2)}</span>
-                    ) : (
-                      <span style={{ fontSize: '0.74rem', color: 'var(--volt-yellow)', background: 'rgba(245, 200, 66, 0.15)', border: '1px solid rgba(245, 200, 66, 0.3)', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                        {t.checkout_assembly_pending || 'Will tell you the price soon'}
-                      </span>
-                    )}
-                  </div>
-                )}
-
                 {placedOrder.isDelivery && placedOrder.deliveryFee > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '4px 0' }}>
                     <span>🚚 {t.cart_delivery_fee || 'Delivery Fee'}</span>
@@ -496,20 +475,6 @@ function CartDrawer() {
                       )}
                     </div>
                   )}
-                  {isProjectAssembly && (
-                    <div className="summary-row assembly-fee-row" style={{ color: 'var(--volt-green)' }}>
-                      <span>{t.checkout_assembly_label || 'Project Assembly:'}</span>
-                      {currentAssemblyFee > 0 ? (
-                        <span className="shipping-badge" style={{ background: 'rgba(126, 200, 67, 0.15)', color: 'var(--volt-green)', border: '1px solid rgba(126, 200, 67, 0.3)' }}>
-                          +{t.egp} {currentAssemblyFee.toFixed(2)}
-                        </span>
-                      ) : (
-                        <span className="shipping-pending-badge" style={{ background: 'rgba(245, 200, 66, 0.15)', color: 'var(--volt-yellow)', border: '1px solid rgba(245, 200, 66, 0.3)', padding: '2px 8px', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 600 }}>
-                          {t.checkout_assembly_pending || 'Will tell you the price soon'}
-                        </span>
-                      )}
-                    </div>
-                  )}
                   {paymentMethod === 'vodafone_cash' && vodafoneFee > 0 && (
                     <div className="summary-row vcash-fee-row" style={{ color: '#ff4d4d' }}>
                       <span>{t.cart_vcash_fee}</span>
@@ -629,47 +594,6 @@ function CartDrawer() {
                           </div>
                         </div>
                       )}
-
-                      {/* Project Assembly Service Question */}
-                      <div className="project-assembly-card animate-fade-in-up" style={{
-                        background: 'rgba(255, 255, 255, 0.03)',
-                        border: isProjectAssembly ? '1px solid var(--volt-green)' : '1px solid var(--border-color)',
-                        borderRadius: '12px',
-                        padding: '14px',
-                        marginTop: '12px',
-                        marginBottom: '4px',
-                        transition: 'all 0.2s ease'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                          <Wrench size={18} color="var(--volt-green)" />
-                          <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-                            {t.checkout_assembly_title || 'Project Assembly Service'}
-                          </strong>
-                        </div>
-                        <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 10px 0', lineHeight: 1.4 }}>
-                          {t.checkout_assembly_msg || 'Would you like us to assemble the entire project for you in one piece?'}
-                        </p>
-                        <div className="delivery-toggle" style={{ margin: 0 }}>
-                          <label className={`delivery-option ${!isProjectAssembly ? 'selected' : ''}`}>
-                            <input 
-                              type="radio" 
-                              name="assemblyOption" 
-                              checked={!isProjectAssembly} 
-                              onChange={() => setIsProjectAssembly(false)} 
-                            />
-                            {t.checkout_assembly_no || 'No thanks'}
-                          </label>
-                          <label className={`delivery-option ${isProjectAssembly ? 'selected' : ''}`}>
-                            <input 
-                              type="radio" 
-                              name="assemblyOption" 
-                              checked={isProjectAssembly} 
-                              onChange={() => setIsProjectAssembly(true)} 
-                            />
-                            {t.checkout_assembly_yes || 'Yes, assemble it'} ({currentAssemblyFee > 0 ? `+${t.egp} ${currentAssemblyFee}` : (t.checkout_assembly_pending || 'Will tell you the price soon')})
-                          </label>
-                        </div>
-                      </div>
                     </div>
 
                     {/* Payment Method Selection */}

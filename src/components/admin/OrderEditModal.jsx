@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Save, Plus, Trash2, Package, Truck, Wrench, DollarSign, User, Phone } from 'lucide-react';
+import { X, Save, Plus, Trash2, Package, Truck, DollarSign, User, Phone } from 'lucide-react';
 import './OrderEditModal.css';
 
 function OrderEditModal({ order, products, onClose, onSave }) {
@@ -11,9 +11,6 @@ function OrderEditModal({ order, products, onClose, onSave }) {
   const [deliveryZone, setDeliveryZone] = useState(order.deliveryZone || 'New Damietta');
   const [deliveryLocation, setDeliveryLocation] = useState(order.deliveryLocation || '');
   const [deliveryFee, setDeliveryFee] = useState(order.deliveryFee !== undefined ? order.deliveryFee : (order.isDelivery ? 40 : 0));
-  
-  const [isProjectAssembly, setIsProjectAssembly] = useState(Boolean(order.isProjectAssembly));
-  const [projectAssemblyFee, setProjectAssemblyFee] = useState(order.projectAssemblyFee !== undefined ? order.projectAssemblyFee : 0);
   
   const [paymentMethod, setPaymentMethod] = useState(order.paymentMethod || 'cash');
   const [paymentFee, setPaymentFee] = useState(order.paymentFee || 0);
@@ -112,10 +109,9 @@ function OrderEditModal({ order, products, onClose, onSave }) {
 
   // Calculations
   const itemsSubtotal = items.reduce((sum, item) => sum + ((parseFloat(item.price) || 0) * (parseInt(item.quantity, 10) || 1)), 0);
-  const assemblyFeeVal = isProjectAssembly ? (parseFloat(projectAssemblyFee) || 0) : 0;
   const deliveryFeeVal = isDelivery ? (parseFloat(deliveryFee) || 0) : 0;
   const paymentFeeVal = parseFloat(paymentFee) || 0;
-  const calculatedTotal = itemsSubtotal + assemblyFeeVal + deliveryFeeVal + paymentFeeVal;
+  const calculatedTotal = itemsSubtotal + deliveryFeeVal + paymentFeeVal;
 
   const [customTotal, setCustomTotal] = useState(order.total !== undefined ? order.total : calculatedTotal);
   const [useCustomTotal, setUseCustomTotal] = useState(false);
@@ -138,8 +134,6 @@ function OrderEditModal({ order, products, onClose, onSave }) {
       deliveryZone: isDelivery ? deliveryZone : 'Store Pickup',
       deliveryLocation: isDelivery ? (deliveryLocation.trim() || 'Damietta') : 'Store Pickup',
       deliveryFee: deliveryFeeVal,
-      isProjectAssembly,
-      projectAssemblyFee: assemblyFeeVal,
       paymentMethod,
       paymentFee: paymentFeeVal,
       items,
@@ -220,7 +214,7 @@ function OrderEditModal({ order, products, onClose, onSave }) {
             )}
           </div>
 
-          {/* Delivery & Assembly Settings */}
+          {/* Delivery Settings */}
           <div className="form-section">
             <div className="form-row">
               {/* Delivery Settings */}
@@ -272,38 +266,6 @@ function OrderEditModal({ order, products, onClose, onSave }) {
                         placeholder="Detailed address..."
                       />
                     </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Project Assembly Service */}
-              <div className="form-group flex-1 option-card">
-                <div className="option-card-header">
-                  <label className="option-toggle-label">
-                    <input
-                      type="checkbox"
-                      checked={isProjectAssembly}
-                      onChange={(e) => setIsProjectAssembly(e.target.checked)}
-                    />
-                    <Wrench size={16} />
-                    <span>Project Assembly Service</span>
-                  </label>
-                </div>
-                {isProjectAssembly && (
-                  <div className="option-card-body">
-                    <div className="form-group">
-                      <label className="form-label">Assembly Fee (EGP)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        className="form-input"
-                        value={projectAssemblyFee}
-                        onChange={(e) => setProjectAssemblyFee(e.target.value)}
-                        placeholder="e.g. 100"
-                      />
-                    </div>
-                    <span className="hint-text">Fee charged for assembling the components into a complete unit.</span>
                   </div>
                 )}
               </div>
@@ -488,12 +450,6 @@ function OrderEditModal({ order, products, onClose, onSave }) {
                 <span>Items Subtotal:</span>
                 <span>EGP {itemsSubtotal.toFixed(2)}</span>
               </div>
-              {isProjectAssembly && assemblyFeeVal > 0 && (
-                <div className="summary-line" style={{ color: 'var(--volt-green)' }}>
-                  <span>Project Assembly:</span>
-                  <span>+EGP {assemblyFeeVal.toFixed(2)}</span>
-                </div>
-              )}
               {isDelivery && deliveryFeeVal > 0 && (
                 <div className="summary-line">
                   <span>Shipping Fee:</span>

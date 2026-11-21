@@ -7,17 +7,13 @@ const OrderContext = createContext();
 
 export function OrderProvider({ children }) {
   const [orders, setOrders] = useState([]);
+  const [projectOrders, setProjectOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
 
   const [damiettaShippingFee, setDamiettaShippingFee] = useState(() => {
     const saved = localStorage.getItem('voltech-damietta-shipping');
     return saved !== null ? parseFloat(saved) : 40;
-  });
-
-  const [projectAssemblyFee, setProjectAssemblyFee] = useState(() => {
-    const saved = localStorage.getItem('voltech-assembly-fee');
-    return saved !== null ? parseFloat(saved) : 0;
   });
 
   // Sync settings with Firestore
@@ -28,10 +24,6 @@ export function OrderProvider({ children }) {
         if (data.damiettaShippingFee !== undefined) {
           setDamiettaShippingFee(Number(data.damiettaShippingFee));
           localStorage.setItem('voltech-damietta-shipping', data.damiettaShippingFee.toString());
-        }
-        if (data.projectAssemblyFee !== undefined) {
-          setProjectAssemblyFee(Number(data.projectAssemblyFee));
-          localStorage.setItem('voltech-assembly-fee', data.projectAssemblyFee.toString());
         }
       }
     }, (err) => {
@@ -51,17 +43,7 @@ export function OrderProvider({ children }) {
     }
   };
 
-  const updateProjectAssemblyFee = async (newFee) => {
-    const val = parseFloat(newFee) >= 0 ? parseFloat(newFee) : 0;
-    setProjectAssemblyFee(val);
-    localStorage.setItem('voltech-assembly-fee', val.toString());
-    try {
-      await setDoc(doc(db, 'settings', 'rates'), { projectAssemblyFee: val }, { merge: true });
-    } catch (e) {
-      console.error("Error updating assembly fee in Firestore:", e);
-    }
-  };
-
+  // Listen to standard orders
   useEffect(() => {
     let q;
     const ordersRef = collection(db, 'orders');
@@ -94,6 +76,40 @@ export function OrderProvider({ children }) {
     }, (error) => {
       console.error("Error fetching orders:", error);
       setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // Listen to Project Orders
+  useEffect(() => {
+    let q;
+    const projectOrdersRef = collection(db, 'projectOrders');
+
+    if (user && user.role === 'admin') {
+      q = projectOrdersRef; // Admin sees all project orders
+    } else if (user) {
+      q = query(projectOrdersRef, where('userId', '==', user.id)); // User sees their own
+    } else {
+      setProjectOrders([]);
+      return;
+    }
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const fetched = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+
+      fetched.sort((a, b) => {
+        if (!a.createdAt) return 1;
+        if (!b.createdAt) return -1;
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
+
+      setProjectOrders(fetched);
+    }, (error) => {
+      console.error("Error fetching project orders:", error);
     });
 
     return () => unsubscribe();
@@ -162,11 +178,62 @@ export function OrderProvider({ children }) {
     }
   };
 
+  const addProjectOrder = async (projectData) => {
+    try {
+      const projectNumber = 'PRJ-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+      const newProject = {
+        ...projectData,
+        projectNumber,
+        status: 'Under Review',
+        price: null,
+        pricePending: true,
+        createdAt: new Date().toISOString()
+      };
+      const docRef = await addDoc(collection(db, 'projectOrders'), newProject);
+      return { id: docRef.id, ...newProject };
+    } catch (error) {
+      console.error("Error adding project order: ", error);
+      throw error;
+    }
+  };
+
+  const updateProjectOrder = async (id, updates) => {
+    try {
+      const projRef = doc(db, 'projectOrders', id);
+      await updateDoc(projRef, {
+        ...updates,
+        updatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error("Error updating project order: ", error);
+      throw error;
+    }
+  };
+
+  const deleteProjectOrder = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'projectOrders', id));
+    } catch (error) {
+      console.error("Error deleting project order: ", error);
+      throw error;
+    }
+  };
+
   return (
     <OrderContext.Provider value={{ 
-      orders, addOrder, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, loading,
-      damiettaShippingFee, updateDamiettaShippingFee,
-      projectAssemblyFee, updateProjectAssemblyFee
+      orders, 
+      projectOrders,
+      addOrder, 
+      updateOrderStatus, 
+      updateOrder, 
+      deleteOrder, 
+      deleteAllOrders,
+      addProjectOrder,
+      updateProjectOrder,
+      deleteProjectOrder,
+      damiettaShippingFee, 
+      updateDamiettaShippingFee,
+      loading
     }}>
       {children}
     </OrderContext.Provider>

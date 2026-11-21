@@ -4,7 +4,7 @@ import { useOrders } from '../context/OrderContext';
 import { useCategories } from '../context/CategoryContext';
 import ProductForm from '../components/admin/ProductForm';
 import OrderEditModal from '../components/admin/OrderEditModal';
-import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, Wrench } from 'lucide-react';
+import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText } from 'lucide-react';
 import Barcode from 'react-barcode';
 import JsBarcode from 'jsbarcode';
 import jsPDF from 'jspdf';
@@ -12,15 +12,15 @@ import autoTable from 'jspdf-autotable';
 import { logoBase64 } from '../assets/logoBase64';
 import { AmiriFont } from '../assets/AmiriFont';
 import { smartSearch } from '../utils/search';
-import { generateInvoicePDF } from '../utils/generateInvoicePDF';
+import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import './AdminDashboard.css';
 
 function AdminDashboard() {
   const { products, stats, deleteProduct, updateProduct, deductStockForItems, restoreStockForItems } = useProducts();
   const { 
     orders, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, 
-    damiettaShippingFee, updateDamiettaShippingFee,
-    projectAssemblyFee, updateProjectAssemblyFee
+    projectOrders, updateProjectOrder, deleteProjectOrder,
+    damiettaShippingFee, updateDamiettaShippingFee
   } = useOrders();
   const { categories, addCategory, updateCategory, deleteCategory } = useCategories();
   const [activeTab, setActiveTab] = useState('products');
@@ -37,15 +37,13 @@ function AdminDashboard() {
   const [isGeneratingSKUs, setIsGeneratingSKUs] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [adminDamiettaFee, setAdminDamiettaFee] = useState(damiettaShippingFee || 40);
-  const [adminAssemblyFee, setAdminAssemblyFee] = useState(projectAssemblyFee || 0);
+  const [projectSearch, setProjectSearch] = useState('');
+  const [projectStatusFilter, setProjectStatusFilter] = useState('all');
+  const [pricingInputs, setPricingInputs] = useState({});
 
   useEffect(() => {
     if (damiettaShippingFee !== undefined) setAdminDamiettaFee(damiettaShippingFee);
   }, [damiettaShippingFee]);
-
-  useEffect(() => {
-    if (projectAssemblyFee !== undefined) setAdminAssemblyFee(projectAssemblyFee);
-  }, [projectAssemblyFee]);
 
   const compressBase64Image = (base64Str) => {
     return new Promise((resolve) => {
@@ -648,6 +646,21 @@ function AdminDashboard() {
   };
 
   const pendingOrdersCount = orders ? orders.filter(o => o.status === 'Pending').length : 0;
+  const pendingProjectsCount = projectOrders ? projectOrders.filter(p => p.status === 'Under Review' || p.pricePending || !p.price).length : 0;
+
+  const filteredProjectOrders = (projectOrders || []).filter(p => {
+    const matchesFilter = projectStatusFilter === 'all' || p.status === projectStatusFilter;
+    if (!matchesFilter) return false;
+    if (!projectSearch.trim()) return true;
+    const query = projectSearch.toLowerCase();
+    return (
+      (p.projectName && p.projectName.toLowerCase().includes(query)) ||
+      (p.projectNumber && p.projectNumber.toLowerCase().includes(query)) ||
+      (p.customerName && p.customerName.toLowerCase().includes(query)) ||
+      (p.customerPhone && p.customerPhone.includes(query)) ||
+      (p.description && p.description.toLowerCase().includes(query))
+    );
+  });
 
   // Filter products by smart search
   const filteredProductsForAdmin = products.filter(p => smartSearch(p.name, productSearch));
@@ -711,6 +724,19 @@ function AdminDashboard() {
           <ShoppingBag size={18} />
           Orders
           {pendingOrdersCount > 0 && <span className="badge-notification">{pendingOrdersCount}</span>}
+        </button>
+        <button 
+          className={`tab-btn ${activeTab === 'project-orders' ? 'active' : ''}`} 
+          onClick={() => setActiveTab('project-orders')}
+          style={{ position: 'relative' }}
+        >
+          <FolderKanban size={18} />
+          Project Orders
+          {pendingProjectsCount > 0 && (
+            <span className="badge-notification" style={{ background: '#a855f7', color: '#fff' }}>
+              {pendingProjectsCount}
+            </span>
+          )}
         </button>
         <button 
           className={`tab-btn ${activeTab === 'categories' ? 'active' : ''}`} 
@@ -872,7 +898,7 @@ function AdminDashboard() {
         </>
       ) : activeTab === 'orders' ? (
         <>
-        {/* Settings Cards (Shipping Rate & Project Assembly Rate) */}
+        {/* Settings Card (Shipping Rate) */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', marginBottom: '20px' }}>
           {/* New Damietta Shipping Rate Settings Card */}
           <div style={{
@@ -933,73 +959,6 @@ function AdminDashboard() {
                   }
                   await updateDamiettaShippingFee(val);
                   alert(`New Damietta shipping rate saved to ${val} EGP!`);
-                }}
-                style={{ padding: '8px 14px', fontSize: '0.85rem' }}
-              >
-                Save
-              </button>
-            </div>
-          </div>
-
-          {/* Project Assembly Service Fee Settings Card */}
-          <div style={{
-            background: 'rgba(20, 22, 32, 0.5)',
-            border: '1px solid rgba(126, 200, 67, 0.3)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '16px',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                background: 'rgba(126, 200, 67, 0.15)',
-                border: '1px solid rgba(126, 200, 67, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}>
-                <Wrench size={22} color="var(--volt-green)" />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1.05rem', margin: 0, color: 'var(--text-primary)', fontWeight: '700' }}>
-                  Project Assembly Fee
-                </h3>
-                <p style={{ fontSize: '0.82rem', margin: '2px 0 0', color: 'var(--text-muted)' }}>
-                  Fee when customer wants project in one piece
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type="number" 
-                  min="0" 
-                  step="1"
-                  value={adminAssemblyFee}
-                  onChange={(e) => setAdminAssemblyFee(e.target.value)}
-                  className="form-input"
-                  style={{ width: '90px', paddingRight: '40px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
-                />
-                <span style={{ position: 'absolute', right: '10px', color: 'var(--volt-green)', fontSize: '0.85rem', fontWeight: 'bold' }}>EGP</span>
-              </div>
-              <button 
-                className="btn btn-primary"
-                onClick={async () => {
-                  const val = parseFloat(adminAssemblyFee);
-                  if (isNaN(val) || val < 0) {
-                    alert("Please enter a valid assembly fee.");
-                    return;
-                  }
-                  await updateProjectAssemblyFee(val);
-                  alert(`Project assembly fee saved to ${val} EGP!`);
                 }}
                 style={{ padding: '8px 14px', fontSize: '0.85rem' }}
               >
@@ -1100,23 +1059,6 @@ function AdminDashboard() {
                       {order.paymentMethod === 'instapay' && '💳 InstaPay'}
                       {(!order.paymentMethod || order.paymentMethod === 'cash') && '💵 Cash'}
                     </span>
-                    {(order.isProjectAssembly || (order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0)) && (
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '3px 10px',
-                        borderRadius: '8px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        background: 'rgba(126, 200, 67, 0.15)',
-                        color: 'var(--volt-green)',
-                        border: '1px solid rgba(126, 200, 67, 0.3)',
-                        marginLeft: '6px'
-                      }}>
-                        <Wrench size={12} /> Project Assembly: {order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0 ? `+EGP ${order.projectAssemblyFee}` : 'Price Pending (Will tell customer soon)'}
-                      </span>
-                    )}
                   </div>
                   {order.shippingPending && (
                     <div style={{ marginTop: '6px' }}>
@@ -1193,20 +1135,6 @@ function AdminDashboard() {
                         <span className="order-item-name">Shipping Fee {order.deliveryZone ? `(${order.deliveryZone})` : ''}</span>
                         <span className="order-item-qty"></span>
                         <span className="order-item-price">EGP {order.deliveryFee.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {(order.isProjectAssembly || (order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0)) && (
-                      <div className="order-item-row" style={{ marginTop: '6px', paddingTop: '6px', borderTop: '1px solid var(--border-color)', color: 'var(--volt-green)' }}>
-                        <span className="order-item-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Wrench size={14} /> Project Assembly Service
-                        </span>
-                        <span className="order-item-qty"></span>
-                        <span className="order-item-price">
-                          {order.projectAssemblyFee && Number(order.projectAssemblyFee) > 0 
-                            ? `EGP ${(parseFloat(order.projectAssemblyFee) || 0).toFixed(2)}`
-                            : <span style={{ color: 'var(--volt-yellow)', fontSize: '0.8rem' }}>Will tell customer price soon</span>
-                          }
-                        </span>
                       </div>
                     )}
                   </div>
@@ -1288,6 +1216,307 @@ function AdminDashboard() {
           )}
         </div>
         </>
+      ) : activeTab === 'project-orders' ? (
+        <div className="project-orders-admin-view">
+          {/* Controls Bar */}
+          <div className="orders-controls" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
+            <div className="search-bar" style={{ flex: '1', minWidth: '260px', position: 'relative' }}>
+              <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input 
+                type="text" 
+                placeholder="Search projects by title, customer, phone, code..."
+                value={projectSearch}
+                onChange={e => setProjectSearch(e.target.value)}
+                className="form-input"
+                style={{ paddingLeft: '38px', width: '100%' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {['all', 'Under Review', 'Priced', 'In Progress', 'Completed', 'Cancelled'].map(st => (
+                <button
+                  key={st}
+                  className={`btn ${projectStatusFilter === st ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setProjectStatusFilter(st)}
+                  style={{ padding: '6px 12px', fontSize: '0.82rem', textTransform: 'capitalize' }}
+                >
+                  {st === 'all' ? `All (${(projectOrders || []).length})` : st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Project Orders List */}
+          {filteredProjectOrders.length > 0 ? (
+            <div className="project-orders-grid" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {filteredProjectOrders.map(project => {
+                const isPriced = project.price && Number(project.price) > 0;
+                const statusColor = {
+                  'Under Review': '#eab308',
+                  'Priced': '#a855f7',
+                  'In Progress': '#3b82f6',
+                  'Completed': 'var(--volt-green)',
+                  'Cancelled': '#ef4444'
+                }[project.status] || '#a855f7';
+
+                return (
+                  <div 
+                    key={project.id} 
+                    className="project-order-admin-card"
+                    style={{
+                      background: 'rgba(22, 27, 34, 0.9)',
+                      border: `1px solid ${project.status === 'Under Review' ? 'rgba(234, 179, 8, 0.4)' : 'rgba(168, 85, 247, 0.35)'}`,
+                      borderRadius: '16px',
+                      padding: '24px',
+                      boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)',
+                      position: 'relative'
+                    }}
+                  >
+                    {/* Header */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '16px', marginBottom: '16px' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                          <span style={{ 
+                            background: 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)', 
+                            color: '#fff', 
+                            fontSize: '0.72rem', 
+                            fontWeight: 800, 
+                            padding: '3px 8px', 
+                            borderRadius: '6px',
+                            letterSpacing: '0.5px'
+                          }}>
+                            CUSTOM PROJECT
+                          </span>
+                          <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#c084fc', fontSize: '0.95rem' }}>
+                            {project.projectNumber || `#${project.id.slice(-6).toUpperCase()}`}
+                          </span>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            • {new Date(project.createdAt || project.submittedAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <h3 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, color: '#ffffff' }}>
+                          {project.projectName}
+                        </h3>
+                        <div style={{ marginTop: '4px' }}>
+                          <span style={{ background: 'rgba(255, 255, 255, 0.08)', color: '#cbd5e1', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem' }}>
+                            {project.categoryName || project.category || 'General Electronics'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Status Badge & Dropdown */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          fontWeight: 700,
+                          fontSize: '0.85rem',
+                          background: `${statusColor}22`,
+                          color: statusColor,
+                          border: `1px solid ${statusColor}55`
+                        }}>
+                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor }}></span>
+                          {project.status || 'Under Review'}
+                        </div>
+
+                        <select
+                          className="form-input"
+                          value={project.status || 'Under Review'}
+                          onChange={async (e) => {
+                            const newStatus = e.target.value;
+                            await updateProjectOrder(project.id, { status: newStatus });
+                          }}
+                          style={{ padding: '6px 10px', fontSize: '0.85rem', background: '#0d1117' }}
+                        >
+                          <option value="Under Review">Under Review</option>
+                          <option value="Priced">Priced</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                          <option value="Cancelled">Cancelled</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Customer Info & Deadline Grid */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '16px', background: 'rgba(13, 17, 23, 0.6)', padding: '14px', borderRadius: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                        <User size={16} color="#a855f7" />
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Client Name</div>
+                          <div style={{ fontWeight: 600 }}>{project.customerName || 'N/A'}</div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                        <Phone size={16} color="#22c55e" />
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Client Phone</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontWeight: 600 }}>{project.customerPhone || 'N/A'}</span>
+                            {project.customerPhone && (
+                              <a
+                                href={`https://wa.me/${project.customerPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`مرحباً ${project.customerName || ''}، بخصوص طلب مشروعك (${project.projectName}) في فولتِك:`)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Chat on WhatsApp"
+                                style={{ color: '#22c55e', display: 'inline-flex' }}
+                              >
+                                <MessageSquare size={15} />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                        <Calendar size={16} color="#38bdf8" />
+                        <div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Target Deadline</div>
+                          <div style={{ fontWeight: 600 }}>{project.deadline || 'Flexible / No deadline'}</div>
+                        </div>
+                      </div>
+
+                      {project.projectLinks && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                          <ExternalLink size={16} color="#f59e0b" />
+                          <div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Project Files / Links</div>
+                            <a href={project.projectLinks} target="_blank" rel="noreferrer" style={{ color: '#38bdf8', textDecoration: 'underline', fontSize: '0.85rem' }}>
+                              Open Shared Link
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Detailed Description */}
+                    <div style={{ marginBottom: '20px' }}>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+                        Project Scope & Description
+                      </div>
+                      <div style={{
+                        background: 'rgba(0, 0, 0, 0.4)',
+                        padding: '14px 18px',
+                        borderRadius: '10px',
+                        border: '1px solid rgba(255, 255, 255, 0.05)',
+                        color: '#e2e8f0',
+                        fontSize: '0.95rem',
+                        lineHeight: '1.6',
+                        whiteSpace: 'pre-wrap'
+                      }}>
+                        {project.description}
+                      </div>
+                      {project.notes && (
+                        <div style={{ marginTop: '8px', fontSize: '0.85rem', color: '#94a3b8' }}>
+                          <strong>Notes: </strong>{project.notes}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Pricing & Admin Actions Box */}
+                    <div style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '16px',
+                      padding: '16px',
+                      borderRadius: '12px',
+                      background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.05) 100%)',
+                      border: '1px solid rgba(168, 85, 247, 0.25)'
+                    }}>
+                      {/* Price Setting */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c084fc', textTransform: 'uppercase' }}>
+                            {isPriced ? 'Project Quotation / Price' : 'Set Project Price'}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                              <input 
+                                type="number"
+                                min="0"
+                                step="1"
+                                placeholder={isPriced ? String(project.price) : "Enter price"}
+                                value={pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : (project.price || '')}
+                                onChange={(e) => setPricingInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                                className="form-input"
+                                style={{ width: '130px', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
+                              />
+                              <span style={{ position: 'absolute', right: '10px', color: '#a855f7', fontSize: '0.85rem', fontWeight: 'bold' }}>EGP</span>
+                            </div>
+
+                            <button
+                              className="btn btn-primary"
+                              onClick={async () => {
+                                const val = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
+                                if (isNaN(val) || val <= 0) {
+                                  alert("Please enter a valid price in EGP.");
+                                  return;
+                                }
+                                await updateProjectOrder(project.id, { 
+                                  price: val, 
+                                  pricePending: false, 
+                                  status: project.status === 'Under Review' ? 'Priced' : project.status 
+                                });
+                                alert(`Project "${project.projectName}" priced at ${val} EGP!`);
+                              }}
+                              style={{ padding: '8px 16px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7' }}
+                            >
+                              <DollarSign size={15} />
+                              Save Price
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isPriced && (
+                          <span style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fef08a', padding: '4px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
+                            <Clock size={12} style={{ display: 'inline', marginInlineEnd: '4px' }} />
+                            Awaiting Pricing
+                          </span>
+                        )}
+                      </div>
+
+                      {/* PDF Receipt & Delete */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <button
+                          className="btn btn-secondary"
+                          onClick={() => generateProjectInvoicePDF(project)}
+                          title="Download Official Project PDF Receipt"
+                          style={{ padding: '8px 14px', fontSize: '0.85rem' }}
+                        >
+                          <Download size={15} />
+                          Download PDF Receipt
+                        </button>
+
+                        <button
+                          className="btn btn-danger"
+                          onClick={async () => {
+                            if (window.confirm(`Are you sure you want to delete project "${project.projectName}"?`)) {
+                              await deleteProjectOrder(project.id);
+                            }
+                          }}
+                          title="Delete Project Order"
+                          style={{ padding: '8px 12px', fontSize: '0.85rem' }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <FolderKanban size={48} color="#a855f7" />
+              <p>{projectSearch || projectStatusFilter !== 'all' ? 'No project orders match your filters.' : 'No custom project orders submitted yet.'}</p>
+            </div>
+          )}
+        </div>
       ) : activeTab === 'categories' ? (
         <div className="categories-manager">
           <div className="add-category-form" style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
