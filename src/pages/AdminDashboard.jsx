@@ -14,9 +14,12 @@ import { AmiriFont } from '../assets/AmiriFont';
 import { smartSearch } from '../utils/search';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import IncomeTab from '../components/admin/IncomeTab';
+import { useLanguage } from '../context/LanguageContext';
 import './AdminDashboard.css';
 
 function AdminDashboard() {
+  const { isArabic, lang } = useLanguage();
+  const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
   const { products, stats, deleteProduct, updateProduct, deductStockForItems, restoreStockForItems } = useProducts();
   const { 
     orders, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, 
@@ -680,32 +683,34 @@ function AdminDashboard() {
   const outOfStockProducts = filteredProductsForAdmin.filter(p => p.stock === 0);
 
   return (
-    <div className="admin-dashboard container">
+    <div className="admin-dashboard container" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="dashboard-header">
         <div>
-          <h1 className="section-title">Dashboard</h1>
-          <p className="section-subtitle">Manage your store inventory and orders</p>
+          <h1 className="section-title">{isAr ? 'لوحة تحكم الإدارة' : 'Dashboard'}</h1>
+          <p className="section-subtitle">
+            {isAr ? 'إدارة المخزون، الطلبات، المشاريع، والأرباح المالية' : 'Manage your store inventory, orders, projects, and income'}
+          </p>
         </div>
         {activeTab === 'products' && (
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button className="btn btn-secondary" onClick={handleGenerateSKUs} disabled={isGeneratingSKUs}>
               <BarcodeIcon size={18} />
-              {isGeneratingSKUs ? 'Generating...' : 'Generate Missing Barcodes'}
+              {isGeneratingSKUs ? (isAr ? 'جاري التوليد...' : 'Generating...') : (isAr ? 'توليد الباركود الناقص' : 'Generate Missing Barcodes')}
             </button>
             <button className="btn btn-secondary" onClick={handleFixOldImages} disabled={isCompressing}>
               <AlertTriangle size={18} />
-              {isCompressing ? compressionProgress : 'Fix Old Images'}
+              {isCompressing ? compressionProgress : (isAr ? 'ضغط الصور القديمة' : 'Fix Old Images')}
             </button>
             <button className="btn btn-primary" onClick={handleAddNew}>
               <Plus size={18} />
-              Add Product
+              {isAr ? 'إضافة منتج' : 'Add Product'}
             </button>
           </div>
         )}
         {activeTab === 'orders' && orders && orders.length > 0 && (
           <button className="btn btn-danger" onClick={handleDeleteAllOrders}>
             <Trash size={18} />
-            Delete All Orders
+            {isAr ? 'حذف جميع الطلبات' : 'Delete All Orders'}
           </button>
         )}
       </div>
@@ -716,7 +721,7 @@ function AdminDashboard() {
           onClick={() => setActiveTab('products')}
         >
           <Package size={18} />
-          Products
+          {isAr ? 'المنتجات' : 'Products'}
         </button>
         <button 
           className={`tab-btn ${activeTab === 'income' ? 'active' : ''}`} 
@@ -724,14 +729,14 @@ function AdminDashboard() {
           style={{ position: 'relative' }}
         >
           <TrendingUp size={18} />
-          Income & Profits
+          {isAr ? 'الأرباح والدخل' : 'Income & Profits'}
         </button>
         <button 
           className={`tab-btn ${activeTab === 'orders' ? 'active' : ''}`} 
           onClick={() => setActiveTab('orders')}
         >
           <ShoppingBag size={18} />
-          Orders
+          {isAr ? 'الطلبات' : 'Orders'}
           {pendingOrdersCount > 0 && <span className="badge-notification">{pendingOrdersCount}</span>}
         </button>
         <button 
@@ -740,7 +745,7 @@ function AdminDashboard() {
           style={{ position: 'relative' }}
         >
           <FolderKanban size={18} />
-          Project Orders
+          {isAr ? 'طلبات المشاريع' : 'Project Orders'}
           {pendingProjectsCount > 0 && (
             <span className="badge-notification" style={{ background: '#a855f7', color: '#fff' }}>
               {pendingProjectsCount}
@@ -752,7 +757,7 @@ function AdminDashboard() {
           onClick={() => setActiveTab('categories')}
         >
           <Tag size={18} />
-          Categories
+          {isAr ? 'الأقسام' : 'Categories'}
         </button>
       </div>
 
@@ -763,21 +768,21 @@ function AdminDashboard() {
             <div className="stat-card">
               <div className="stat-icon"><Package size={24} /></div>
               <div className="stat-info">
-                <h3>Total Products</h3>
+                <h3>{isAr ? 'إجمالي المنتجات' : 'Total Products'}</h3>
                 <p className="stat-value">{stats.total}</p>
               </div>
             </div>
             <div className="stat-card">
               <div className="stat-icon in-stock"><Tag size={24} /></div>
               <div className="stat-info">
-                <h3>In Stock</h3>
+                <h3>{isAr ? 'متوفر بالمخزون' : 'In Stock'}</h3>
                 <p className="stat-value">{stats.inStock}</p>
               </div>
             </div>
             <div className="stat-card">
               <div className="stat-icon out-of-stock"><AlertTriangle size={24} /></div>
               <div className="stat-info">
-                <h3>Out of Stock</h3>
+                <h3>{isAr ? 'نفذ من المخزون' : 'Out of Stock'}</h3>
                 <p className="stat-value">{stats.outOfStock}</p>
               </div>
             </div>
@@ -788,7 +793,7 @@ function AdminDashboard() {
             <Search size={18} />
             <input
               type="text"
-              placeholder="Search products by name, synonym (e.g. sensor -> module)..."
+              placeholder={isAr ? 'بحث في المنتجات بالاسم أو القسم...' : 'Search products by name, synonym (e.g. sensor -> module)...'}
               value={productSearch}
               onChange={e => setProductSearch(e.target.value)}
               className="form-input order-search-input"
@@ -802,18 +807,20 @@ function AdminDashboard() {
               <>
                 <div className="product-list-section-title oos-title">
                   <AlertTriangle size={18} />
-                  Out of Stock
+                  {isAr ? 'منتجات نفذت من المخزون' : 'Out of Stock'}
                   <span className="section-count">{outOfStockProducts.length}</span>
                 </div>
                 {outOfStockProducts.map(product => (
                   <div className="product-row-card out-of-stock-row" key={product.id}>
-                    <div className="product-row-stock out">Out of Stock</div>
+                    <div className="product-row-stock out">{isAr ? 'نفذ من المخزون' : 'Out of Stock'}</div>
                     <img src={product.imageUrl} alt={product.name} className="product-row-img" />
                     <div className="product-row-info">
                       <span className="product-row-name">{product.name}</span>
                       <span className="product-row-category">{product.category}</span>
                       <div className="product-row-price" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span className="current" title="Store Selling Price">Store: EGP {product.currentPrice.toFixed(2)}</span>
+                        <span className="current" title="Store Selling Price">
+                          {isAr ? 'سعر البيع: ' : 'Store: EGP '}{product.currentPrice.toFixed(2)}{isAr ? ' ج.م' : ''}
+                        </span>
                         {product.realPrice !== undefined && Number(product.realPrice) > 0 && (
                           <span style={{
                             fontSize: '0.75rem',
@@ -824,7 +831,7 @@ function AdminDashboard() {
                             color: '#fef08a',
                             border: '1px solid rgba(234, 179, 8, 0.3)'
                           }} title="Real cost price to Voltech">
-                            Real Cost: EGP {Number(product.realPrice).toFixed(2)}
+                            {isAr ? 'التكلفة: ' : 'Real Cost: EGP '}{Number(product.realPrice).toFixed(2)}{isAr ? ' ج.م' : ''}
                           </span>
                         )}
                         {product.realPrice !== undefined && Number(product.realPrice) > 0 && product.currentPrice > product.realPrice && (
@@ -837,7 +844,7 @@ function AdminDashboard() {
                             color: 'var(--volt-green)',
                             border: '1px solid rgba(0, 255, 136, 0.25)'
                           }} title="Unit Net Profit">
-                            Profit: +EGP {(product.currentPrice - Number(product.realPrice)).toFixed(2)}
+                            {isAr ? 'الربح: +' : 'Profit: +EGP '}{(product.currentPrice - Number(product.realPrice)).toFixed(2)}{isAr ? ' ج.م' : ''}
                           </span>
                         )}
                         {product.originalPrice > product.currentPrice && <span className="original">EGP {product.originalPrice.toFixed(2)}</span>}
@@ -853,18 +860,18 @@ function AdminDashboard() {
                               color: v.stock > 0 ? 'var(--volt-green)' : '#ff4d4d',
                               border: '1px solid rgba(255, 255, 255, 0.1)'
                             }}>
-                              {v.name}: {v.stock !== undefined ? v.stock : 0} in stock
+                              {v.name}: {v.stock !== undefined ? v.stock : 0} {isAr ? 'متوفر' : 'in stock'}
                             </span>
                           ))}
                         </div>
                       )}
                     </div>
                     <div className="product-row-barcode">
-                      {product.sku ? <Barcode value={product.sku} format="CODE128" height={30} displayValue={true} fontSize={11} width={1.2} /> : <span style={{fontSize:'0.75rem', color:'var(--text-muted)'}}>No Barcode</span>}
+                      {product.sku ? <Barcode value={product.sku} format="CODE128" height={30} displayValue={true} fontSize={11} width={1.2} /> : <span style={{fontSize:'0.75rem', color:'var(--text-muted)'}}>{isAr ? 'بدون باركود' : 'No Barcode'}</span>}
                     </div>
                     <div className="product-row-actions">
-                      <button className="btn-icon edit" onClick={() => handleEdit(product)} title="Edit"><Edit size={16} /></button>
-                      <button className="btn-icon delete" onClick={() => handleDelete(product.id)} title="Delete"><Trash2 size={16} /></button>
+                      <button className="btn-icon edit" onClick={() => handleEdit(product)} title={isAr ? 'تعديل' : 'Edit'}><Edit size={16} /></button>
+                      <button className="btn-icon delete" onClick={() => handleDelete(product.id)} title={isAr ? 'حذف' : 'Delete'}><Trash2 size={16} /></button>
                     </div>
                   </div>
                 ))}
@@ -884,13 +891,15 @@ function AdminDashboard() {
                   </div>
                   {catProducts.map(product => (
                     <div className="product-row-card" key={product.id}>
-                      <div className="product-row-stock in">{product.stock} in stock</div>
+                      <div className="product-row-stock in">{product.stock} {isAr ? 'متوفر' : 'in stock'}</div>
                       <img src={product.imageUrl} alt={product.name} className="product-row-img" />
                       <div className="product-row-info">
                         <span className="product-row-name">{product.name}</span>
                         <span className="product-row-category">{product.category}</span>
                         <div className="product-row-price" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span className="current" title="Store Selling Price">Store: EGP {product.currentPrice.toFixed(2)}</span>
+                          <span className="current" title="Store Selling Price">
+                            {isAr ? 'سعر البيع: ' : 'Store: EGP '}{product.currentPrice.toFixed(2)}{isAr ? ' ج.م' : ''}
+                          </span>
                           {product.realPrice !== undefined && Number(product.realPrice) > 0 && (
                             <span style={{
                               fontSize: '0.75rem',
@@ -901,7 +910,7 @@ function AdminDashboard() {
                               color: '#fef08a',
                               border: '1px solid rgba(234, 179, 8, 0.3)'
                             }} title="Real cost price to Voltech">
-                              Real Cost: EGP {Number(product.realPrice).toFixed(2)}
+                              {isAr ? 'التكلفة: ' : 'Real Cost: EGP '}{Number(product.realPrice).toFixed(2)}{isAr ? ' ج.م' : ''}
                             </span>
                           )}
                           {product.realPrice !== undefined && Number(product.realPrice) > 0 && product.currentPrice > product.realPrice && (
@@ -914,7 +923,7 @@ function AdminDashboard() {
                               color: 'var(--volt-green)',
                               border: '1px solid rgba(0, 255, 136, 0.25)'
                             }} title="Unit Net Profit">
-                              Profit: +EGP {(product.currentPrice - Number(product.realPrice)).toFixed(2)}
+                              {isAr ? 'الربح: +' : 'Profit: +EGP '}{(product.currentPrice - Number(product.realPrice)).toFixed(2)}{isAr ? ' ج.م' : ''}
                             </span>
                           )}
                           {product.originalPrice > product.currentPrice && <span className="original">EGP {product.originalPrice.toFixed(2)}</span>}
@@ -930,7 +939,7 @@ function AdminDashboard() {
                                 color: v.stock > 0 ? 'var(--volt-green)' : '#ff4d4d',
                                 border: '1px solid rgba(255, 255, 255, 0.1)'
                               }}>
-                                {v.name}: {v.stock !== undefined ? v.stock : product.stock} in stock
+                                {v.name}: {v.stock !== undefined ? v.stock : product.stock} {isAr ? 'متوفر' : 'in stock'}
                               </span>
                             ))}
                           </div>

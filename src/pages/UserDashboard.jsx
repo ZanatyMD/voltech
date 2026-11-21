@@ -12,8 +12,8 @@ export default function UserDashboard() {
   const { user } = useAuth();
   const { orders, projectOrders, updateOrder } = useOrders();
   const { restoreStockForItems } = useProducts();
-  const { t, language } = useLanguage();
-  const isAr = language === 'ar';
+  const { t, isArabic, lang } = useLanguage();
+  const isAr = Boolean(isArabic || lang === 'ar' || document.documentElement.dir === 'rtl');
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('all');
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
@@ -223,7 +223,7 @@ export default function UserDashboard() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
               <span style={{ background: '#a855f7', color: '#fff', fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', letterSpacing: '0.5px' }}>
-                CUSTOM PROJECT
+                {isAr ? 'مشروع مخصص' : 'CUSTOM PROJECT'}
               </span>
               <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#c084fc' }}>
                 {project.projectNumber || `#${project.id.slice(-6).toUpperCase()}`}
@@ -237,7 +237,7 @@ export default function UserDashboard() {
             </h3>
             <div style={{ marginTop: '4px' }}>
               <span style={{ background: 'rgba(255, 255, 255, 0.08)', color: '#cbd5e1', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem' }}>
-                {project.categoryName || project.category || 'Custom Electronics'}
+                {project.categoryName || project.category || (isAr ? 'مشروع إلكتروني مخصص' : 'Custom Electronics')}
               </span>
             </div>
           </div>
@@ -256,7 +256,9 @@ export default function UserDashboard() {
             border: `1px solid ${statusColor}55`
           }}>
             <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor }}></span>
-            {project.status || 'Under Review'}
+            {isAr 
+              ? (project.status === 'Under Review' ? 'قيد المراجعة والتسعير' : project.status === 'Priced' ? 'تم التسعير' : project.status === 'In Progress' ? 'جاري التنفيذ' : project.status === 'Completed' ? 'تم الانتهاء' : project.status === 'Cancelled' ? 'ملغي' : project.status || 'قيد المراجعة')
+              : (project.status || 'Under Review')}
           </div>
         </div>
 

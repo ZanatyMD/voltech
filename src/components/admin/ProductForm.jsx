@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { useProducts } from '../../context/ProductContext';
 import { useCategories } from '../../context/CategoryContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { X, Save, Upload, Clipboard, Plus, Trash2 } from 'lucide-react';
 import './ProductForm.css';
 
 function ProductForm({ product, onClose }) {
   const { addProduct, updateProduct } = useProducts();
   const { categories } = useCategories();
+  const { isArabic, lang } = useLanguage();
+  const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
   const fileInputRef = useRef(null);
   const galleryInputRef = useRef(null);
   const dropZoneRef = useRef(null);
@@ -240,9 +243,9 @@ function ProductForm({ product, onClose }) {
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content">
+      <div className="modal-content" dir={isAr ? 'rtl' : 'ltr'}>
         <div className="modal-header">
-          <h2>{product ? 'Edit Product' : 'Add New Product'}</h2>
+          <h2>{product ? (isAr ? 'تعديل المنتج' : 'Edit Product') : (isAr ? 'إضافة منتج جديد' : 'Add New Product')}</h2>
           <button className="btn-icon close-btn" onClick={onClose}>
             <X size={20} />
           </button>
@@ -251,18 +254,19 @@ function ProductForm({ product, onClose }) {
         <form onSubmit={handleSubmit} className="product-form">
           <div className="form-row">
             <div className="form-group flex-2">
-              <label className="form-label">Product Name</label>
+              <label className="form-label">{isAr ? 'اسم المنتج *' : 'Product Name *'}</label>
               <input
                 type="text"
                 name="name"
                 className="form-input"
                 value={formData.name}
                 onChange={handleChange}
+                placeholder={isAr ? 'مثال: ESP32 NodeMCU WiFi + Bluetooth' : 'e.g. ESP32 NodeMCU WiFi + Bluetooth'}
                 required
               />
             </div>
             <div className="form-group flex-1">
-              <label className="form-label">Category</label>
+              <label className="form-label">{isAr ? 'القسم *' : 'Category *'}</label>
               <select
                 name="category"
                 className="form-input"
@@ -279,7 +283,7 @@ function ProductForm({ product, onClose }) {
 
           <div className="form-row">
             <div className="form-group flex-1">
-              <label className="form-label">Selling Price (EGP) *</label>
+              <label className="form-label">{isAr ? 'سعر البيع بالمتجر (ج.م) *' : 'Selling Price (EGP) *'}</label>
               <input
                 type="number"
                 name="currentPrice"
@@ -293,7 +297,7 @@ function ProductForm({ product, onClose }) {
             </div>
             <div className="form-group flex-1">
               <label className="form-label" style={{ color: 'var(--volt-yellow)' }}>
-                Real / Cost Price (EGP) *
+                {isAr ? 'سعر التكلفة الحقيقي (ج.م) *' : 'Real / Cost Price (EGP) *'}
               </label>
               <input
                 type="number"
@@ -303,12 +307,12 @@ function ProductForm({ product, onClose }) {
                 className="form-input"
                 value={formData.realPrice}
                 onChange={handleChange}
-                placeholder="Cost to us"
+                placeholder={isAr ? 'تكلفة القطعة علينا' : 'Cost to us'}
                 style={{ borderColor: 'rgba(234, 179, 8, 0.4)' }}
               />
             </div>
             <div className="form-group flex-1">
-              <label className="form-label">Original Price (EGP)</label>
+              <label className="form-label">{isAr ? 'السعر الأصلي (ج.م)' : 'Original Price (EGP)'}</label>
               <input
                 type="number"
                 name="originalPrice"
@@ -321,7 +325,7 @@ function ProductForm({ product, onClose }) {
               />
             </div>
             <div className="form-group flex-1">
-              <label className="form-label">Stock Quantity</label>
+              <label className="form-label">{isAr ? 'الكمية في المخزون *' : 'Stock Quantity *'}</label>
               <input
                 type="number"
                 name="stock"
@@ -337,17 +341,19 @@ function ProductForm({ product, onClose }) {
           {/* Product Variants / Sizes Section */}
           <div className="form-group variants-section-admin">
             <div className="variants-header-admin">
-              <label className="form-label">Product Sizes / Options (Optional)</label>
+              <label className="form-label">{isAr ? 'خيارات وأحجام المنتج (اختياري)' : 'Product Sizes / Options (Optional)'}</label>
               <button 
                 type="button" 
                 className="btn-add-variant-admin"
                 onClick={handleAddVariant}
               >
-                <Plus size={14} /> Add Option / Size
+                <Plus size={14} /> {isAr ? 'إضافة خيار / حجم' : 'Add Option / Size'}
               </button>
             </div>
             <p className="variants-hint-admin">
-              Add multiple size/spec options (e.g. PCB: 5x5 cm, 10x10 cm) with different prices.
+              {isAr 
+                ? 'أضف خيارات ومقاسات متعددة (مثل PCB: 5x5 سم، 10x10 سم) بأسعار وتكاليف مختلفة.' 
+                : 'Add multiple size/spec options (e.g. PCB: 5x5 cm, 10x10 cm) with different prices.'}
             </p>
 
             {formData.variants && formData.variants.length > 0 && (
@@ -356,7 +362,7 @@ function ProductForm({ product, onClose }) {
                   <div key={index} className="variant-row-admin">
                     <input
                       type="text"
-                      placeholder="Size / Name (e.g. 5x5 cm)"
+                      placeholder={isAr ? 'الحجم / الاسم (مثلاً: 5x5 سم)' : 'Size / Name (e.g. 5x5 cm)'}
                       className="form-input variant-input-name"
                       value={variant.name}
                       onChange={(e) => handleVariantChange(index, 'name', e.target.value)}
@@ -364,7 +370,7 @@ function ProductForm({ product, onClose }) {
                     />
                     <input
                       type="number"
-                      placeholder="Selling (EGP)"
+                      placeholder={isAr ? 'سعر البيع (ج.م)' : 'Selling (EGP)'}
                       step="0.01"
                       min="0"
                       className="form-input variant-input-price"
@@ -374,17 +380,17 @@ function ProductForm({ product, onClose }) {
                     />
                     <input
                       type="number"
-                      placeholder="Real Cost (EGP)"
+                      placeholder={isAr ? 'التكلفة الحقيقية (ج.م)' : 'Real Cost (EGP)'}
                       step="0.01"
                       min="0"
                       className="form-input variant-input-cost"
                       value={variant.realPrice !== undefined ? variant.realPrice : ''}
                       onChange={(e) => handleVariantChange(index, 'realPrice', e.target.value)}
-                      title="Real cost price for this variant"
+                      title={isAr ? 'سعر التكلفة الحقيقي لهذا الخيار' : 'Real cost price for this variant'}
                     />
                     <input
                       type="number"
-                      placeholder="Stock"
+                      placeholder={isAr ? 'المخزون' : 'Stock'}
                       min="0"
                       className="form-input variant-input-stock"
                       value={variant.stock}
@@ -394,7 +400,7 @@ function ProductForm({ product, onClose }) {
                       type="button"
                       className="btn-remove-variant-admin"
                       onClick={() => handleRemoveVariant(index)}
-                      title="Remove option"
+                      title={isAr ? 'حذف الخيار' : 'Remove option'}
                     >
                       <Trash2 size={16} />
                     </button>
@@ -409,11 +415,13 @@ function ProductForm({ product, onClose }) {
             <div className="custom-spec-card">
               <div className="custom-spec-info">
                 <div className="custom-spec-title-row">
-                  <span className="custom-spec-badge">Input Note</span>
-                  <label className="custom-spec-title">Require Specification / Value from Customer</label>
+                  <span className="custom-spec-badge">{isAr ? 'ملاحظة مطلوبة' : 'Input Note'}</span>
+                  <label className="custom-spec-title">{isAr ? 'إلزام العميل بتحديد القيمة / الرقم (مثل المقاومات والمكثفات)' : 'Require Specification / Value from Customer'}</label>
                 </div>
                 <p className="custom-spec-desc">
-                  Enable this for products like <strong>Resistors</strong> or <strong>Capacitors</strong> where the customer must type their desired value/number (e.g., <code>10kΩ</code>, <code>100uF</code>) before checkout.
+                  {isAr 
+                    ? 'فعل هذا الخيار للمنتجات مثل المقاومات أو المكثفات حيث يكتب العميل القيمة المطلوبة (مثل 10kΩ أو 100uF) قبل الدفع.'
+                    : 'Enable this for products like Resistors or Capacitors where the customer must type their desired value/number (e.g. 10kΩ, 100uF) before checkout.'}
                 </p>
               </div>
               <label className="spec-switch">
@@ -429,7 +437,7 @@ function ProductForm({ product, onClose }) {
 
           {/* Main Product Image */}
           <div className="form-group">
-            <label className="form-label">Main Product Image</label>
+            <label className="form-label">{isAr ? 'الصورة الرئيسية للمنتج' : 'Main Product Image'}</label>
             <div 
               className={`drop-zone ${isDragging ? 'dragging' : ''} ${formData.imageUrl ? 'has-image' : ''}`}
               ref={dropZoneRef}
@@ -445,17 +453,17 @@ function ProductForm({ product, onClose }) {
                   <img src={formData.imageUrl} alt="Preview" />
                   <div className="drop-zone-overlay">
                     <Upload size={24} />
-                    <span>Click or drag to replace</span>
+                    <span>{isAr ? 'اضغط أو اسحب للاستبدال' : 'Click or drag to replace'}</span>
                   </div>
                 </div>
               ) : (
                 <div className="drop-zone-empty">
                   <Upload size={32} />
-                  <p>Drag & drop an image here</p>
-                  <span>or click to browse</span>
+                  <p>{isAr ? 'اسحب وأفلت صورة هنا' : 'Drag & drop an image here'}</p>
+                  <span>{isAr ? 'أو اضغط للاختيار من جهازك' : 'or click to browse'}</span>
                   <div className="paste-hint">
                     <Clipboard size={14} />
-                    <span>You can also Ctrl+V to paste</span>
+                    <span>{isAr ? 'يمكنك أيضاً الضغط على Ctrl+V للصق صورة' : 'You can also Ctrl+V to paste'}</span>
                   </div>
                 </div>
               )}
@@ -471,7 +479,7 @@ function ProductForm({ product, onClose }) {
 
           {/* Gallery Images */}
           <div className="form-group">
-            <label className="form-label">Additional Images (Gallery)</label>
+            <label className="form-label">{isAr ? 'صور إضافية (معرض الصور)' : 'Additional Images (Gallery)'}</label>
             
             {/* Gallery thumbnails */}
             {formData.galleryImages.length > 0 && (
@@ -504,7 +512,7 @@ function ProductForm({ product, onClose }) {
             >
               <div className="drop-zone-empty gallery-drop-content">
                 <Plus size={20} />
-                <span>Add more images — drag, paste, or click</span>
+                <span>{isAr ? 'إضافة المزيد من الصور — اسحب، الصق، أو اضغط' : 'Add more images — drag, paste, or click'}</span>
               </div>
               <input
                 ref={galleryInputRef}
@@ -518,7 +526,7 @@ function ProductForm({ product, onClose }) {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Description</label>
+            <label className="form-label">{isAr ? 'الوصف' : 'Description'}</label>
             <textarea
               name="description"
               className="form-input textarea"
@@ -530,11 +538,11 @@ function ProductForm({ product, onClose }) {
 
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Cancel
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button type="submit" className="btn btn-primary">
               <Save size={18} />
-              {product ? 'Save Changes' : 'Add Product'}
+              {product ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'إضافة المنتج' : 'Add Product')}
             </button>
           </div>
         </form>

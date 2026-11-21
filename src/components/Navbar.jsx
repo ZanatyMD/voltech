@@ -96,22 +96,18 @@ function Navbar() {
           {!isAdmin && location.pathname !== '/my-orders' && <SmartSearch />}
 
           <div className="navbar-actions">
-            {!isAdmin && (
-              <>
-                <button 
-                  className="nav-btn-pill theme-toggle-btn" 
-                  onClick={toggleTheme} 
-                  aria-label="Toggle dark/light mode"
-                  title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                  style={{ padding: '8px 10px' }}
-                >
-                  {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                </button>
-                <button className="nav-btn-pill lang-toggle-btn" onClick={toggleLanguage} style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                  {t.lang_toggle}
-                </button>
-              </>
-            )}
+            <button 
+              className="nav-btn-pill theme-toggle-btn" 
+              onClick={toggleTheme} 
+              aria-label="Toggle dark/light mode"
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              style={{ padding: '8px 10px' }}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button className="nav-btn-pill lang-toggle-btn" onClick={toggleLanguage} style={{ fontWeight: 700, fontSize: '0.85rem' }}>
+              {t.lang_toggle}
+            </button>
 
             {!isAdmin && (
               <motion.button

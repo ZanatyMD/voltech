@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { useLanguage } from '../../context/LanguageContext';
 import './IncomeTab.css';
 
 const MONTH_NAMES = [
@@ -33,6 +34,9 @@ const MONTH_NAMES_AR = [
 ];
 
 export default function IncomeTab({ orders = [], projectOrders = [], products = [] }) {
+  const { isArabic, lang } = useLanguage();
+  const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
+
   const currentDate = new Date();
   const [selectedMonth, setSelectedMonth] = useState(currentDate.getMonth());
   const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear());
@@ -73,7 +77,6 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           if (Array.isArray(data.partnersList) && data.partnersList.length > 0) {
             setPartners(data.partnersList);
           } else {
-            // Default 2 partners if empty
             initDefaultPartners();
           }
           if (Array.isArray(data.expensesList)) {
@@ -95,8 +98,8 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
   const initDefaultPartners = async () => {
     const defaultPartners = [
-      { id: 'partner_1', name: 'Partner 1', phone: '', initialCapital: 10000, profitSharePercent: 50, notes: 'Co-founder' },
-      { id: 'partner_2', name: 'Partner 2', phone: '', initialCapital: 10000, profitSharePercent: 50, notes: 'Co-founder' }
+      { id: 'partner_1', name: isAr ? 'الشريك 1' : 'Partner 1', phone: '', initialCapital: 10000, profitSharePercent: 50, notes: isAr ? 'شريك مؤسس' : 'Co-founder' },
+      { id: 'partner_2', name: isAr ? 'الشريك 2' : 'Partner 2', phone: '', initialCapital: 10000, profitSharePercent: 50, notes: isAr ? 'شريك مؤسس' : 'Co-founder' }
     ];
     setPartners(defaultPartners);
     try {
@@ -105,109 +108,92 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         expensesList: []
       }, { merge: true });
     } catch (e) {
-      console.warn("Could not seed default partners:", e);
+      console.error("Failed to seed default partners", e);
     }
   };
 
-  const savePartnersToFirestore = async (newPartners, newExpenses = expenses) => {
-    setPartners(newPartners);
+  const savePartnersToFirestore = async (newPartners, newExpenses) => {
     try {
       await setDoc(doc(db, 'settings', 'partners'), {
         partnersList: newPartners,
         expensesList: newExpenses
       }, { merge: true });
-    } catch (err) {
-      console.error("Error saving partners to Firestore: ", err);
-      alert("Error saving partners data.");
+    } catch (e) {
+      console.error("Failed to persist partners data", e);
+      alert(isAr ? "فشل حفظ البيانات في قاعدة البيانات" : "Failed to save partners data to Firestore");
     }
   };
 
-  const saveExpensesToFirestore = async (newExpenses) => {
-    setExpenses(newExpenses);
-    try {
-      await setDoc(doc(db, 'settings', 'partners'), {
-        partnersList: partners,
-        expensesList: newExpenses
-      }, { merge: true });
-    } catch (err) {
-      console.error("Error saving expense to Firestore: ", err);
-      alert("Error saving expense.");
-    }
-  };
-
-  // Partner Modal handlers
+  // Partner Handlers
   const openAddPartner = () => {
     setEditingPartner(null);
     setPartnerForm({
       name: '',
       phone: '',
       initialCapital: '',
-      profitSharePercent: partners.length > 0 ? '' : '100',
+      profitSharePercent: '',
       notes: ''
     });
     setIsPartnerModalOpen(true);
   };
 
-  const openEditPartner = (p) => {
-    setEditingPartner(p);
+  const openEditPartner = (partner) => {
+    setEditingPartner(partner);
     setPartnerForm({
-      name: p.name || '',
-      phone: p.phone || '',
-      initialCapital: p.initialCapital || '',
-      profitSharePercent: p.profitSharePercent || '',
-      notes: p.notes || ''
+      name: partner.name || '',
+      phone: partner.phone || '',
+      initialCapital: partner.initialCapital !== undefined ? String(partner.initialCapital) : '',
+      profitSharePercent: partner.profitSharePercent !== undefined ? String(partner.profitSharePercent) : '',
+      notes: partner.notes || ''
     });
     setIsPartnerModalOpen(true);
   };
 
   const handleSavePartner = async (e) => {
     e.preventDefault();
-    if (!partnerForm.name.trim()) return;
+    if (!partnerForm.name.trim()) {
+      alert(isAr ? 'يرجى إدخال اسم الشريك' : 'Partner name is required');
+      return;
+    }
 
-    const capital = parseFloat(partnerForm.initialCapital) || 0;
+    const cap = parseFloat(partnerForm.initialCapital) || 0;
     const share = parseFloat(partnerForm.profitSharePercent) || 0;
 
-    let updatedList;
+    let updatedPartners = [];
     if (editingPartner) {
-      updatedList = partners.map(p => p.id === editingPartner.id ? {
-        ...p,
-        name: partnerForm.name.trim(),
-        phone: partnerForm.phone.trim(),
-        initialCapital: capital,
-        profitSharePercent: share,
-        notes: partnerForm.notes.trim()
-      } : p);
+      updatedPartners = partners.map(p => 
+        p.id === editingPartner.id 
+          ? { ...p, ...partnerForm, initialCapital: cap, profitSharePercent: share }
+          : p
+      );
     } else {
       const newP = {
         id: 'partner_' + Date.now(),
         name: partnerForm.name.trim(),
         phone: partnerForm.phone.trim(),
-        initialCapital: capital,
+        initialCapital: cap,
         profitSharePercent: share,
         notes: partnerForm.notes.trim()
       };
-      updatedList = [...partners, newP];
+      updatedPartners = [...partners, newP];
     }
 
-    await savePartnersToFirestore(updatedList);
+    setPartners(updatedPartners);
     setIsPartnerModalOpen(false);
+    await savePartnersToFirestore(updatedPartners, expenses);
   };
 
   const handleDeletePartner = async (partnerId) => {
-    if (partners.length <= 1) {
-      alert("You must keep at least one partner.");
-      return;
-    }
-    if (window.confirm("Are you sure you want to remove this partner?")) {
-      const updated = partners.filter(p => p.id !== partnerId);
-      await savePartnersToFirestore(updated);
-    }
+    if (!window.confirm(isAr ? 'هل أنت متأكد من حذف هذا الشريك؟' : 'Are you sure you want to remove this partner?')) return;
+    const updated = partners.filter(p => p.id !== partnerId);
+    setPartners(updated);
+    await savePartnersToFirestore(updated, expenses);
   };
 
   // Expense Handlers
   const openAddExpense = () => {
     setExpenseForm({
-      partnerId: partners[0]?.id || '',
+      partnerId: partners.length > 0 ? partners[0].id : '',
       amount: '',
       category: 'Inventory',
       description: '',
@@ -219,77 +205,93 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   const handleSaveExpense = async (e) => {
     e.preventDefault();
     const amt = parseFloat(expenseForm.amount);
-    if (isNaN(amt) || amt <= 0) {
-      alert("Please enter a valid amount.");
+    if (!amt || amt <= 0) {
+      alert(isAr ? 'يرجى إدخال مبلغ صحيح' : 'Please enter a valid expense amount');
+      return;
+    }
+    if (!expenseForm.partnerId) {
+      alert(isAr ? 'يرجى تحديد الشريك الذي دفع المبلغ' : 'Please select which partner paid');
       return;
     }
 
-    const partner = partners.find(p => p.id === expenseForm.partnerId);
+    const partnerObj = partners.find(p => p.id === expenseForm.partnerId);
     const newExp = {
       id: 'exp_' + Date.now(),
       partnerId: expenseForm.partnerId,
-      partnerName: partner ? partner.name : 'Shared',
+      partnerName: partnerObj ? partnerObj.name : 'Partner',
       amount: amt,
       category: expenseForm.category,
       description: expenseForm.description.trim(),
       date: expenseForm.date
     };
 
-    const updated = [newExp, ...expenses];
-    await saveExpensesToFirestore(updated);
+    const updatedExpenses = [newExp, ...expenses];
+    setExpenses(updatedExpenses);
     setIsExpenseModalOpen(false);
+    await savePartnersToFirestore(partners, updatedExpenses);
   };
 
-  const handleDeleteExpense = async (expId) => {
-    if (window.confirm("Delete this expense record?")) {
-      const updated = expenses.filter(e => e.id !== expId);
-      await saveExpensesToFirestore(updated);
-    }
+  const handleDeleteExpense = async (expenseId) => {
+    if (!window.confirm(isAr ? 'هل أنت متأكد من حذف هذا المصروف؟' : 'Delete this expense record?')) return;
+    const updated = expenses.filter(e => e.id !== expenseId);
+    setExpenses(updated);
+    await savePartnersToFirestore(partners, updated);
   };
 
-  // Helper: Find product real cost
+  // Filter orders and expenses by selected Month and Year
+  const isSameMonthAndYear = (dateStr) => {
+    if (!dateStr) return false;
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return false;
+    return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
+  };
+
+  const monthOrders = orders.filter(o => 
+    o.status !== 'Cancelled' && 
+    o.status !== 'Returned' && 
+    isSameMonthAndYear(o.orderDate || o.createdAt)
+  );
+
+  const monthProjects = projectOrders.filter(p => 
+    p.status !== 'Cancelled' && 
+    p.price && 
+    parseFloat(p.price) > 0 &&
+    isSameMonthAndYear(p.orderDate || p.createdAt)
+  );
+
+  const monthExpenses = expenses.filter(e => isSameMonthAndYear(e.date));
+
+  // Helper to lookup real cost for a cart item
   const getItemCost = (item) => {
-    const prod = products.find(p => p.id === item.id || p.name === item.productName || p.name === item.name);
-    let unitCost = 0;
-    if (prod) {
-      if (item.selectedVariant && Array.isArray(prod.variants)) {
-        const v = prod.variants.find(vr => vr.name === item.selectedVariant);
-        if (v && v.realPrice !== undefined && Number(v.realPrice) > 0) {
-          unitCost = parseFloat(v.realPrice);
-        } else {
-          unitCost = parseFloat(prod.realPrice) || 0;
-        }
-      } else {
-        unitCost = parseFloat(prod.realPrice) || 0;
-      }
-    } else if (item.realPrice !== undefined) {
-      unitCost = parseFloat(item.realPrice) || 0;
+    if (!item) return 0;
+    const qty = parseInt(item.quantity, 10) || 1;
+
+    // 1. If variant has explicit realPrice
+    if (item.selectedVariant && item.selectedVariant.realPrice !== undefined && item.selectedVariant.realPrice !== '') {
+      return (parseFloat(item.selectedVariant.realPrice) || 0) * qty;
     }
-    return unitCost * (parseInt(item.quantity, 10) || 1);
+
+    // 2. Lookup matched product in catalogue
+    const matchedProd = products.find(p => p.id === item.id || p.name === item.name);
+    if (matchedProd) {
+      if (item.selectedVariant) {
+        const mv = (matchedProd.variants || []).find(v => v.name === item.selectedVariant.name);
+        if (mv && mv.realPrice !== undefined && mv.realPrice !== '') {
+          return (parseFloat(mv.realPrice) || 0) * qty;
+        }
+      }
+      if (matchedProd.realPrice !== undefined && matchedProd.realPrice !== '') {
+        return (parseFloat(matchedProd.realPrice) || 0) * qty;
+      }
+    }
+
+    // 3. Fallback to item realPrice if saved directly
+    if (item.realPrice !== undefined && item.realPrice !== '') {
+      return (parseFloat(item.realPrice) || 0) * qty;
+    }
+
+    return 0;
   };
-
-  // Filter Orders for Selected Month (excluding Cancelled)
-  const monthOrders = (orders || []).filter(order => {
-    if (order.status === 'Cancelled') return false;
-    const d = new Date(order.orderDate || order.createdAt);
-    if (isNaN(d.getTime())) return false;
-    return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
-  });
-
-  // Filter Project Orders for Selected Month
-  const monthProjects = (projectOrders || []).filter(proj => {
-    if (proj.status === 'Cancelled' || !proj.price || Number(proj.price) <= 0) return false;
-    const d = new Date(proj.createdAt || proj.submittedAt);
-    if (isNaN(d.getTime())) return false;
-    return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
-  });
-
-  // Filter Expenses for Selected Month
-  const monthExpenses = (expenses || []).filter(exp => {
-    const d = new Date(exp.date);
-    if (isNaN(d.getTime())) return false;
-    return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
-  });
 
   // Calculations for Store Orders
   let storeItemsRevenue = 0;
@@ -355,8 +357,20 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Year options: current year down to -2
   const yearOptions = [currentDate.getFullYear(), currentDate.getFullYear() - 1, currentDate.getFullYear() - 2];
 
+  const getCategoryLabel = (cat) => {
+    if (!isAr) return cat;
+    switch(cat) {
+      case 'Inventory': return 'بضاعة ومكونات';
+      case 'Equipment': return 'أدوات ومعدات';
+      case 'Shipping': return 'تغليف وشحن';
+      case 'Marketing': return 'تسويق وإعلانات';
+      case 'Operational': return 'مصاريف تشغيلية';
+      default: return cat;
+    }
+  };
+
   return (
-    <div className="income-tab-container">
+    <div className="income-tab-container" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Header Bar with Month/Year Controls */}
       <div className="income-header-bar">
         <div className="income-header-title">
@@ -368,13 +382,18 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             border: '1px solid rgba(0, 255, 136, 0.3)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center'
+            justifyContent: 'center',
+            flexShrink: 0
           }}>
             <TrendingUp size={24} color="var(--volt-green)" />
           </div>
           <div>
-            <h2>Financial Income & Profits</h2>
-            <p>Track monthly revenue, cost of goods, net clear profit, and partner distribution</p>
+            <h2>{isAr ? 'الأرباح والدخل المالي' : 'Financial Income & Profits'}</h2>
+            <p>
+              {isAr 
+                ? 'متابعة إجمالي المبيعات، وتكلفة المنتجات الحقيقية، وصافي الأرباح، ونظام توزيع أرباح الشركاء' 
+                : 'Track monthly revenue, cost of goods, net clear profit, and partner distribution'}
+            </p>
           </div>
         </div>
 
@@ -387,7 +406,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
               onChange={(e) => setSelectedMonth(parseInt(e.target.value, 10))}
             >
               {MONTH_NAMES.map((m, idx) => (
-                <option key={idx} value={idx}>{m} ({MONTH_NAMES_AR[idx]})</option>
+                <option key={idx} value={idx}>
+                  {isAr ? MONTH_NAMES_AR[idx] : `${m} (${MONTH_NAMES_AR[idx]})`}
+                </option>
               ))}
             </select>
 
@@ -408,9 +429,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
               setSelectedMonth(currentDate.getMonth());
               setSelectedYear(currentDate.getFullYear());
             }}
-            style={{ padding: '8px 12px', fontSize: '0.85rem' }}
+            style={{ padding: '8px 14px', fontSize: '0.85rem' }}
           >
-            Current Month
+            {isAr ? 'الشهر الحالي' : 'Current Month'}
           </button>
         </div>
       </div>
@@ -420,42 +441,52 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         {/* 1. Total Gross Revenue */}
         <div className="income-kpi-card">
           <div className="kpi-top-row">
-            <span className="kpi-title">Gross Revenue</span>
+            <span className="kpi-title">{isAr ? 'إجمالي المبيعات (الدخل)' : 'Gross Revenue'}</span>
             <div className="kpi-icon-wrap" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}>
               <DollarSign size={20} />
             </div>
           </div>
-          <div className="kpi-value blue">EGP {totalGrossRevenue.toFixed(2)}</div>
+          <div className="kpi-value blue">
+            {totalGrossRevenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+          </div>
           <div className="kpi-subtext">
-            {monthOrders.length} store orders + {monthProjects.length} custom projects
+            {isAr 
+              ? `${monthOrders.length} طلب متجر + ${monthProjects.length} مشروع مخصص`
+              : `${monthOrders.length} store orders + ${monthProjects.length} custom projects`}
           </div>
         </div>
 
         {/* 2. Real Cost of Goods Sold */}
         <div className="income-kpi-card">
           <div className="kpi-top-row">
-            <span className="kpi-title">Cost of Goods (Real Price)</span>
+            <span className="kpi-title">{isAr ? 'رأس مال البضاعة (سعر التكلفة)' : 'Cost of Goods (Real Price)'}</span>
             <div className="kpi-icon-wrap" style={{ background: 'rgba(234, 179, 8, 0.15)', color: '#facc15' }}>
               <Receipt size={20} />
             </div>
           </div>
-          <div className="kpi-value yellow">EGP {totalGoodsCost.toFixed(2)}</div>
+          <div className="kpi-value yellow">
+            {totalGoodsCost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+          </div>
           <div className="kpi-subtext">
-            Capital invested in items sold this month
+            {isAr ? 'التكلفة الحقيقية للمنتجات والمشاريع المباعة هذا الشهر' : 'Capital invested in items sold this month'}
           </div>
         </div>
 
         {/* 3. Additional Expenses */}
         <div className="income-kpi-card">
           <div className="kpi-top-row">
-            <span className="kpi-title">Operational Expenses</span>
+            <span className="kpi-title">{isAr ? 'المصاريف التشغيلية' : 'Operational Expenses'}</span>
             <div className="kpi-icon-wrap" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444' }}>
               <Wallet size={20} />
             </div>
           </div>
-          <div className="kpi-value red">EGP {totalExpenses.toFixed(2)}</div>
+          <div className="kpi-value red">
+            {totalExpenses.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+          </div>
           <div className="kpi-subtext">
-            {monthExpenses.length} recorded expense transactions
+            {isAr 
+              ? `${monthExpenses.length} حركة مصروف مسجلة`
+              : `${monthExpenses.length} recorded expense transactions`}
           </div>
         </div>
 
@@ -463,17 +494,19 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         <div className={`income-kpi-card highlight-profit ${clearNetProfit < 0 ? 'negative' : ''}`}>
           <div className="kpi-top-row">
             <span className="kpi-title" style={{ color: clearNetProfit >= 0 ? 'var(--volt-green)' : '#ef4444', fontWeight: 800 }}>
-              ★ Clear Net Profit
+              {isAr ? '★ صافي الربح الصافي' : '★ Clear Net Profit'}
             </span>
             <div className="kpi-icon-wrap" style={{ background: clearNetProfit >= 0 ? 'rgba(0, 255, 136, 0.2)' : 'rgba(239, 68, 68, 0.2)', color: clearNetProfit >= 0 ? 'var(--volt-green)' : '#ef4444' }}>
               {clearNetProfit >= 0 ? <ArrowUpRight size={22} /> : <ArrowDownRight size={22} />}
             </div>
           </div>
           <div className={`kpi-value ${clearNetProfit >= 0 ? 'green' : 'red'}`}>
-            {clearNetProfit < 0 ? '-' : '+'}EGP {Math.abs(clearNetProfit).toFixed(2)}
+            {clearNetProfit < 0 ? '-' : '+'}{Math.abs(clearNetProfit).toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
           </div>
           <div className="kpi-subtext" style={{ color: '#ffffff', fontWeight: 600 }}>
-            Profit Margin: {profitMarginPercent.toFixed(1)}% of total revenue
+            {isAr 
+              ? `هامش الربح الصافي: ${profitMarginPercent.toFixed(1)}% من إجمالي الدخل`
+              : `Profit Margin: ${profitMarginPercent.toFixed(1)}% of total revenue`}
           </div>
         </div>
       </div>
@@ -484,27 +517,29 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           <div>
             <h3>
               <Users size={22} color="#a855f7" />
-              Partners System & Monthly Distribution
+              {isAr ? 'نظام الشركاء وتوزيع الأرباح' : 'Partners System & Monthly Distribution'}
             </h3>
             <p>
-              Tracks what each partner paid/invested, agreed profit shares, and their exact earnings for {MONTH_NAMES[selectedMonth]} {selectedYear}.
+              {isAr 
+                ? `متابعة رأس مال كل شريك، والنسب المحددة، وما دفعه في المصاريف، وصافي أرباح شهر ${MONTH_NAMES_AR[selectedMonth]} ${selectedYear}.`
+                : `Tracks what each partner paid/invested, agreed profit shares, and their exact earnings for ${MONTH_NAMES[selectedMonth]} ${selectedYear}.`}
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button 
               className="btn btn-secondary" 
               onClick={openAddExpense}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
-              <Wallet size={16} /> Record Expense / Payment
+              <Wallet size={16} /> {isAr ? 'تسجيل مصروف / دفعة' : 'Record Expense / Payment'}
             </button>
             <button 
               className="btn btn-primary" 
               onClick={openAddPartner}
               style={{ background: '#a855f7', borderColor: '#a855f7', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
-              <Plus size={16} /> Add Partner
+              <Plus size={16} /> {isAr ? 'إضافة شريك' : 'Add Partner'}
             </button>
           </div>
         </div>
@@ -530,36 +565,38 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     </div>
                     <div>
                       <h4>{partner.name}</h4>
-                      <span>{partner.phone || partner.notes || 'Partner'}</span>
+                      <span>{partner.phone || partner.notes || (isAr ? 'شريك' : 'Partner')}</span>
                     </div>
                   </div>
                   <div className="partner-share-tag">
-                    {sharePct}% Share
+                    {isAr ? `حصة ${sharePct}%` : `${sharePct}% Share`}
                   </div>
                 </div>
 
                 <div className="partner-metrics-list">
                   <div className="partner-metric-row">
-                    <span className="metric-label">Initial Capital Invested:</span>
-                    <span className="metric-val">EGP {initialCap.toFixed(2)}</span>
+                    <span className="metric-label">{isAr ? 'رأس المال المودع:' : 'Initial Capital Invested:'}</span>
+                    <span className="metric-val">{initialCap.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
                   <div className="partner-metric-row">
-                    <span className="metric-label">Paid for Expenses This Month:</span>
-                    <span className="metric-val" style={{ color: '#38bdf8' }}>EGP {partnerPaidThisMonth.toFixed(2)}</span>
+                    <span className="metric-label">{isAr ? 'ما دفعه في مصاريف هذا الشهر:' : 'Paid for Expenses This Month:'}</span>
+                    <span className="metric-val" style={{ color: '#38bdf8' }}>{partnerPaidThisMonth.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
                 </div>
 
                 <div className={`partner-profit-box ${partnerNetProfit < 0 ? 'negative' : ''}`}>
                   <div>
                     <div className="profit-label">
-                      {clearNetProfit >= 0 ? "Partner's Clear Profit Share:" : "Partner's Net Deficit:"}
+                      {clearNetProfit >= 0 
+                        ? (isAr ? 'حصة الشريك من صافي الأرباح:' : "Partner's Clear Profit Share:") 
+                        : (isAr ? 'عجز الشريك في الخسارة:' : "Partner's Net Deficit:")}
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      ({sharePct}% of EGP {clearNetProfit.toFixed(2)})
+                      {isAr ? `(${sharePct}% من ${clearNetProfit.toFixed(2)} ج.م)` : `(${sharePct}% of EGP ${clearNetProfit.toFixed(2)})`}
                     </div>
                   </div>
                   <div className="profit-amt">
-                    EGP {partnerNetProfit.toFixed(2)}
+                    {partnerNetProfit.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
                   </div>
                 </div>
 
@@ -572,22 +609,26 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                   alignItems: 'center',
                   fontSize: '0.85rem'
                 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Total Payout (Profit + Expenses):</span>
-                  <strong style={{ color: 'var(--volt-green)', fontSize: '0.95rem' }}>EGP {totalEarnedAndReimbursed.toFixed(2)}</strong>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {isAr ? 'إجمالي المستحقات (الربح + المصاريف):' : 'Total Payout (Profit + Expenses):'}
+                  </span>
+                  <strong style={{ color: 'var(--volt-green)', fontSize: '0.95rem' }}>
+                    {totalEarnedAndReimbursed.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+                  </strong>
                 </div>
 
                 <div className="partner-actions">
                   <button 
                     className="btn-icon edit" 
                     onClick={() => openEditPartner(partner)} 
-                    title="Edit Partner"
+                    title={isAr ? 'تعديل بيانات الشريك' : 'Edit Partner'}
                   >
                     <Edit3 size={15} />
                   </button>
                   <button 
                     className="btn-icon delete" 
                     onClick={() => handleDeletePartner(partner.id)} 
-                    title="Remove Partner"
+                    title={isAr ? 'حذف الشريك' : 'Remove Partner'}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -604,12 +645,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           <div>
             <h3>
               <ShoppingBag size={20} color="var(--volt-green)" />
-              Store Orders Sold in {MONTH_NAMES[selectedMonth]} {selectedYear}
+              {isAr ? `طلبات المتجر المباعة في ${MONTH_NAMES_AR[selectedMonth]} ${selectedYear}` : `Store Orders Sold in ${MONTH_NAMES[selectedMonth]} ${selectedYear}`}
             </h3>
-            <p>Every sold element with its selling price vs real cost price to show exact profit earned</p>
+            <p>
+              {isAr 
+                ? 'كل عنصر مباع مع سعر بيعه وسعر تكلفته الحقيقي لحساب الربح الصافي بدقة' 
+                : 'Every sold element with its selling price vs real cost price to show exact profit earned'}
+            </p>
           </div>
           <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            {ordersDetails.length} orders
+            {ordersDetails.length} {isAr ? 'طلب' : 'orders'}
           </span>
         </div>
 
@@ -618,13 +663,13 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             <table className="income-table">
               <thead>
                 <tr>
-                  <th>Order #</th>
-                  <th>Date</th>
-                  <th>Client</th>
-                  <th>Items Qty</th>
-                  <th>Store Selling Total</th>
-                  <th>Real Cost Price</th>
-                  <th>Clear Profit</th>
+                  <th>{isAr ? 'رقم الطلب' : 'Order #'}</th>
+                  <th>{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th>{isAr ? 'العميل' : 'Client'}</th>
+                  <th>{isAr ? 'عدد القطع' : 'Items Qty'}</th>
+                  <th>{isAr ? 'إجمالي البيع' : 'Store Selling Total'}</th>
+                  <th>{isAr ? 'سعر التكلفة الحقيقي' : 'Real Cost Price'}</th>
+                  <th>{isAr ? 'صافي الربح' : 'Clear Profit'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -634,13 +679,13 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                       {ord.orderNumber}
                     </td>
                     <td>{new Date(ord.date).toLocaleDateString()}</td>
-                    <td>{ord.customerName || 'Customer'}</td>
+                    <td>{ord.customerName || (isAr ? 'عميل' : 'Customer')}</td>
                     <td>{ord.itemsCount}</td>
-                    <td style={{ fontWeight: 700 }}>EGP {ord.revenue.toFixed(2)}</td>
-                    <td style={{ color: '#facc15' }}>EGP {ord.cost.toFixed(2)}</td>
+                    <td style={{ fontWeight: 700 }}>{ord.revenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                    <td style={{ color: '#facc15' }}>{ord.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td>
                       <span className={`profit-badge-pill ${ord.profit >= 0 ? 'positive' : 'negative'}`}>
-                        {ord.profit >= 0 ? '+' : ''}EGP {ord.profit.toFixed(2)}
+                        {ord.profit >= 0 ? '+' : ''}{ord.profit.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
                       </span>
                     </td>
                   </tr>
@@ -650,7 +695,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--text-muted)' }}>
-            No store orders placed in {MONTH_NAMES[selectedMonth]} {selectedYear}.
+            {isAr ? `لا توجد طلبات متجر مسجلة في شهر ${MONTH_NAMES_AR[selectedMonth]} ${selectedYear}.` : `No store orders placed in ${MONTH_NAMES[selectedMonth]} ${selectedYear}.`}
           </div>
         )}
       </div>
@@ -662,12 +707,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             <div>
               <h3>
                 <Briefcase size={20} color="#a855f7" />
-                Custom Project Orders ({MONTH_NAMES[selectedMonth]} {selectedYear})
+                {isAr ? `طلبات المشاريع الخاصة (${MONTH_NAMES_AR[selectedMonth]} ${selectedYear})` : `Custom Project Orders (${MONTH_NAMES[selectedMonth]} ${selectedYear})`}
               </h3>
-              <p>Income earned from custom engineering graduation & hardware projects</p>
+              <p>
+                {isAr 
+                  ? 'الأرباح المحققة من مشاريع التخرج والهندسة الإلكترونية المخصصة' 
+                  : 'Income earned from custom engineering graduation & hardware projects'}
+              </p>
             </div>
             <span style={{ fontSize: '0.85rem', color: '#a855f7', fontWeight: 700 }}>
-              +EGP {projectsRevenue.toFixed(2)}
+              +{projectsRevenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
             </span>
           </div>
 
@@ -675,12 +724,12 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             <table className="income-table">
               <thead>
                 <tr>
-                  <th>Project Code</th>
-                  <th>Project Name</th>
-                  <th>Client</th>
-                  <th>Price Quoted</th>
-                  <th>Cost of Parts</th>
-                  <th>Clear Profit</th>
+                  <th>{isAr ? 'كود المشروع' : 'Project Code'}</th>
+                  <th>{isAr ? 'اسم المشروع' : 'Project Name'}</th>
+                  <th>{isAr ? 'العميل' : 'Client'}</th>
+                  <th>{isAr ? 'السعر المحدد' : 'Price Quoted'}</th>
+                  <th>{isAr ? 'تكلفة القطع' : 'Cost of Parts'}</th>
+                  <th>{isAr ? 'صافي الربح' : 'Clear Profit'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -691,11 +740,11 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     </td>
                     <td style={{ fontWeight: 700 }}>{pr.projectName}</td>
                     <td>{pr.customerName}</td>
-                    <td style={{ fontWeight: 700, color: 'var(--volt-green)' }}>EGP {pr.revenue.toFixed(2)}</td>
-                    <td style={{ color: '#facc15' }}>EGP {pr.cost.toFixed(2)}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--volt-green)' }}>{pr.revenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                    <td style={{ color: '#facc15' }}>{pr.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td>
                       <span className="profit-badge-pill positive">
-                        +EGP {pr.profit.toFixed(2)}
+                        +{pr.profit.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
                       </span>
                     </td>
                   </tr>
@@ -713,12 +762,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             <div>
               <h3>
                 <Wallet size={20} color="#ef4444" />
-                Expenses Logged in {MONTH_NAMES[selectedMonth]} {selectedYear}
+                {isAr ? `المصاريف المسجلة في ${MONTH_NAMES_AR[selectedMonth]} ${selectedYear}` : `Expenses Logged in ${MONTH_NAMES[selectedMonth]} ${selectedYear}`}
               </h3>
-              <p>Amounts paid by partners for stock, packaging, tools, or shipping</p>
+              <p>
+                {isAr 
+                  ? 'المبالغ التي دفعها الشركاء لشراء البضائع، التغليف، الأدوات أو الشحن' 
+                  : 'Amounts paid by partners for stock, packaging, tools, or shipping'}
+              </p>
             </div>
             <span style={{ fontSize: '0.85rem', color: '#ef4444', fontWeight: 700 }}>
-              Total: EGP {totalExpenses.toFixed(2)}
+              {isAr ? 'الإجمالي: ' : 'Total: '}{totalExpenses.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
             </span>
           </div>
 
@@ -726,12 +779,12 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             <table className="income-table">
               <thead>
                 <tr>
-                  <th>Date</th>
-                  <th>Paid By</th>
-                  <th>Category</th>
-                  <th>Description</th>
-                  <th>Amount</th>
-                  <th>Action</th>
+                  <th>{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th>{isAr ? 'من دفع؟' : 'Paid By'}</th>
+                  <th>{isAr ? 'الفئة' : 'Category'}</th>
+                  <th>{isAr ? 'البيان / الوصف' : 'Description'}</th>
+                  <th>{isAr ? 'المبلغ' : 'Amount'}</th>
+                  <th>{isAr ? 'إجراء' : 'Action'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -741,16 +794,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     <td style={{ fontWeight: 700, color: '#c084fc' }}>{exp.partnerName}</td>
                     <td>
                       <span style={{ background: 'rgba(255, 255, 255, 0.08)', padding: '2px 8px', borderRadius: '4px', fontSize: '0.78rem' }}>
-                        {exp.category}
+                        {getCategoryLabel(exp.category)}
                       </span>
                     </td>
-                    <td>{exp.description || 'N/A'}</td>
-                    <td style={{ fontWeight: 700, color: '#ef4444' }}>EGP {Number(exp.amount).toFixed(2)}</td>
+                    <td>{exp.description || (isAr ? 'بدون بيان' : 'N/A')}</td>
+                    <td style={{ fontWeight: 700, color: '#ef4444' }}>{Number(exp.amount).toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td>
                       <button 
                         className="btn-icon delete" 
                         onClick={() => handleDeleteExpense(exp.id)}
-                        title="Delete expense"
+                        title={isAr ? 'حذف المصروف' : 'Delete expense'}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -766,9 +819,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       {/* MODAL: ADD / EDIT PARTNER */}
       {isPartnerModalOpen && (
         <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '480px' }}>
+          <div className="modal-content" style={{ maxWidth: '480px' }} dir={isAr ? 'rtl' : 'ltr'}>
             <div className="modal-header">
-              <h3>{editingPartner ? 'Edit Partner Details' : 'Add New Partner'}</h3>
+              <h3>{editingPartner ? (isAr ? 'تعديل بيانات الشريك' : 'Edit Partner Details') : (isAr ? 'إضافة شريك جديد' : 'Add New Partner')}</h3>
               <button className="btn-icon" onClick={() => setIsPartnerModalOpen(false)}>
                 <X size={18} />
               </button>
@@ -776,20 +829,20 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
             <form onSubmit={handleSavePartner} style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '16px' }}>
               <div className="form-group">
-                <label className="form-label">Partner Name *</label>
+                <label className="form-label">{isAr ? 'اسم الشريك *' : 'Partner Name *'}</label>
                 <input 
                   type="text"
                   className="form-input"
                   value={partnerForm.name}
                   onChange={(e) => setPartnerForm(prev => ({ ...prev, name: e.target.value }))}
-                  placeholder="e.g. Mohamed Zanaty"
+                  placeholder={isAr ? 'مثال: محمد زناتي' : 'e.g. Mohamed Zanaty'}
                   required
                 />
               </div>
 
               <div className="form-row">
                 <div className="form-group flex-1">
-                  <label className="form-label">Initial Capital (EGP)</label>
+                  <label className="form-label">{isAr ? 'رأس المال المودع (ج.م)' : 'Initial Capital (EGP)'}</label>
                   <input 
                     type="number"
                     step="0.01"
@@ -797,12 +850,12 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     className="form-input"
                     value={partnerForm.initialCapital}
                     onChange={(e) => setPartnerForm(prev => ({ ...prev, initialCapital: e.target.value }))}
-                    placeholder="e.g. 15000"
+                    placeholder="15000"
                   />
                 </div>
 
                 <div className="form-group flex-1">
-                  <label className="form-label">Profit Share (%) *</label>
+                  <label className="form-label">{isAr ? 'نسبة الأرباح (%) *' : 'Profit Share (%) *'}</label>
                   <input 
                     type="number"
                     step="0.1"
@@ -811,14 +864,14 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     className="form-input"
                     value={partnerForm.profitSharePercent}
                     onChange={(e) => setPartnerForm(prev => ({ ...prev, profitSharePercent: e.target.value }))}
-                    placeholder="e.g. 50"
+                    placeholder="50"
                     required
                   />
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">Phone Number (Optional)</label>
+                <label className="form-label">{isAr ? 'رقم الهاتف (اختياري)' : 'Phone Number (Optional)'}</label>
                 <input 
                   type="tel"
                   className="form-input"
@@ -829,22 +882,22 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
               </div>
 
               <div className="form-group">
-                <label className="form-label">Role / Notes (Optional)</label>
+                <label className="form-label">{isAr ? 'الدور / ملاحظات (اختياري)' : 'Role / Notes (Optional)'}</label>
                 <input 
                   type="text"
                   className="form-input"
                   value={partnerForm.notes}
                   onChange={(e) => setPartnerForm(prev => ({ ...prev, notes: e.target.value }))}
-                  placeholder="e.g. Hardware Lead / Co-founder"
+                  placeholder={isAr ? 'مثال: مسؤول الهاردوير / شريك مؤسس' : 'e.g. Hardware Lead / Co-founder'}
                 />
               </div>
 
               <div className="modal-actions" style={{ marginTop: '14px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setIsPartnerModalOpen(false)}>
-                  Cancel
+                  {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ background: '#a855f7', borderColor: '#a855f7' }}>
-                  Save Partner
+                  {isAr ? 'حفظ بيانات الشريك' : 'Save Partner'}
                 </button>
               </div>
             </form>
@@ -855,9 +908,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       {/* MODAL: RECORD EXPENSE */}
       {isExpenseModalOpen && (
         <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '480px' }}>
+          <div className="modal-content" style={{ maxWidth: '480px' }} dir={isAr ? 'rtl' : 'ltr'}>
             <div className="modal-header">
-              <h3>Record What a Partner Paid</h3>
+              <h3>{isAr ? 'تسجيل ما دفعه أحد الشركاء' : 'Record What a Partner Paid'}</h3>
               <button className="btn-icon" onClick={() => setIsExpenseModalOpen(false)}>
                 <X size={18} />
               </button>
@@ -865,7 +918,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
             <form onSubmit={handleSaveExpense} style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '16px' }}>
               <div className="form-group">
-                <label className="form-label">Who Paid? *</label>
+                <label className="form-label">{isAr ? 'من دفع المبلغ؟ *' : 'Who Paid? *'}</label>
                 <select 
                   className="form-input"
                   value={expenseForm.partnerId}
@@ -880,7 +933,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
               <div className="form-row">
                 <div className="form-group flex-1">
-                  <label className="form-label">Amount Paid (EGP) *</label>
+                  <label className="form-label">{isAr ? 'المبلغ المدفوع (ج.م) *' : 'Amount Paid (EGP) *'}</label>
                   <input 
                     type="number"
                     step="0.01"
@@ -888,29 +941,29 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     className="form-input"
                     value={expenseForm.amount}
                     onChange={(e) => setExpenseForm(prev => ({ ...prev, amount: e.target.value }))}
-                    placeholder="e.g. 2500"
+                    placeholder="2500"
                     required
                   />
                 </div>
 
                 <div className="form-group flex-1">
-                  <label className="form-label">Expense Category</label>
+                  <label className="form-label">{isAr ? 'فئة المصروف' : 'Expense Category'}</label>
                   <select 
                     className="form-input"
                     value={expenseForm.category}
                     onChange={(e) => setExpenseForm(prev => ({ ...prev, category: e.target.value }))}
                   >
-                    <option value="Inventory">Inventory / Components</option>
-                    <option value="Equipment">Tools & Hardware</option>
-                    <option value="Shipping">Packaging & Delivery</option>
-                    <option value="Marketing">Marketing / Ads</option>
-                    <option value="Operational">Operational / Other</option>
+                    <option value="Inventory">{isAr ? 'بضاعة ومكونات' : 'Inventory / Components'}</option>
+                    <option value="Equipment">{isAr ? 'أدوات ومعدات' : 'Tools & Hardware'}</option>
+                    <option value="Shipping">{isAr ? 'تغليف وشحن' : 'Packaging & Delivery'}</option>
+                    <option value="Marketing">{isAr ? 'تسويق وإعلانات' : 'Marketing / Ads'}</option>
+                    <option value="Operational">{isAr ? 'مصاريف تشغيلية / أخرى' : 'Operational / Other'}</option>
                   </select>
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">Date *</label>
+                <label className="form-label">{isAr ? 'التاريخ *' : 'Date *'}</label>
                 <input 
                   type="date"
                   className="form-input"
@@ -921,22 +974,22 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
               </div>
 
               <div className="form-group">
-                <label className="form-label">Description / Item Details</label>
+                <label className="form-label">{isAr ? 'البيان / تفاصيل المشتريات' : 'Description / Item Details'}</label>
                 <input 
                   type="text"
                   className="form-input"
                   value={expenseForm.description}
                   onChange={(e) => setExpenseForm(prev => ({ ...prev, description: e.target.value }))}
-                  placeholder="e.g. Purchased 100x ESP32 chips"
+                  placeholder={isAr ? 'مثال: شراء 100 شريحة ESP32' : 'e.g. Purchased 100x ESP32 chips'}
                 />
               </div>
 
               <div className="modal-actions" style={{ marginTop: '14px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setIsExpenseModalOpen(false)}>
-                  Cancel
+                  {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ background: '#38bdf8', borderColor: '#38bdf8', color: '#0d1117' }}>
-                  Save Expense Record
+                  {isAr ? 'حفظ حركة المصروف' : 'Save Expense Record'}
                 </button>
               </div>
             </form>

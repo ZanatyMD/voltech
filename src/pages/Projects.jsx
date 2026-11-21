@@ -36,8 +36,8 @@ const CATEGORIES = [
 function Projects() {
   const { addProjectOrder } = useOrders();
   const { user } = useAuth();
-  const { t, language } = useLanguage();
-  const isAr = language === 'ar';
+  const { t, isArabic, lang } = useLanguage();
+  const isAr = Boolean(isArabic || lang === 'ar' || document.documentElement.dir === 'rtl');
   const navigate = useNavigate();
 
   const isPhoneNumber = (val) => Boolean(val && /^\d+$/.test(val.replace(/[\s+-]/g, '')));

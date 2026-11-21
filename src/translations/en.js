@@ -249,6 +249,16 @@ const en = {
   error_message: 'Something went wrong while loading the page.',
   error_reload: 'Reload Page',
 
+  // Admin & Financial
+  admin_tab_products: 'Products',
+  admin_tab_income: 'Income & Profits',
+  admin_tab_orders: 'Orders',
+  admin_tab_projects: 'Project Orders',
+  admin_tab_categories: 'Categories',
+  admin_real_price: 'Real Cost Price',
+  admin_store_price: 'Selling Price',
+  admin_net_profit: 'Net Profit',
+
   // Misc
   lang_toggle: 'عربي',
   egp: 'EGP',

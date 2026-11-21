@@ -250,6 +250,16 @@ const ar = {
   error_message: 'حصل مشكلة أثناء تحميل الصفحة.',
   error_reload: 'إعادة تحميل الصفحة',
 
+  // Admin & Financial
+  admin_tab_products: 'المنتجات',
+  admin_tab_income: 'الأرباح والدخل',
+  admin_tab_orders: 'الطلبات',
+  admin_tab_projects: 'طلبات المشاريع',
+  admin_tab_categories: 'الأقسام',
+  admin_real_price: 'سعر التكلفة الحقيقي',
+  admin_store_price: 'سعر البيع',
+  admin_net_profit: 'صافي الربح',
+
   // Misc
   lang_toggle: 'EN',
   egp: 'ج.م',

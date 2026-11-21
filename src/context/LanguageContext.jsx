@@ -8,20 +8,15 @@ const LanguageContext = createContext();
 const translations = { en, ar };
 
 export function LanguageProvider({ children }) {
-  const location = useLocation();
-  const isAdmin = location.pathname.startsWith('/admin');
-
   const [storedLang, setStoredLang] = useState(() => {
-    return localStorage.getItem('voltech-lang') || 'en';
+    return localStorage.getItem('voltech-lang') || 'ar';
   });
 
-  // In admin dashboard, always enforce English
-  const effectiveLang = isAdmin ? 'en' : storedLang;
+  const effectiveLang = storedLang;
   const t = translations[effectiveLang] || en;
   const isArabic = effectiveLang === 'ar';
 
   const toggleLanguage = () => {
-    if (isAdmin) return;
     setStoredLang(prev => {
       const next = prev === 'en' ? 'ar' : 'en';
       localStorage.setItem('voltech-lang', next);
@@ -30,17 +25,12 @@ export function LanguageProvider({ children }) {
   };
 
   useEffect(() => {
-    if (isAdmin) {
-      document.documentElement.setAttribute('dir', 'ltr');
-      document.documentElement.setAttribute('lang', 'en');
-    } else {
-      document.documentElement.setAttribute('dir', isArabic ? 'rtl' : 'ltr');
-      document.documentElement.setAttribute('lang', effectiveLang);
-    }
-  }, [effectiveLang, isArabic, isAdmin]);
+    document.documentElement.setAttribute('dir', isArabic ? 'rtl' : 'ltr');
+    document.documentElement.setAttribute('lang', effectiveLang);
+  }, [effectiveLang, isArabic]);
 
   return (
-    <LanguageContext.Provider value={{ lang: effectiveLang, t, toggleLanguage, isArabic }}>
+    <LanguageContext.Provider value={{ lang: effectiveLang, language: effectiveLang, t, toggleLanguage, isArabic }}>
       {children}
     </LanguageContext.Provider>
   );
