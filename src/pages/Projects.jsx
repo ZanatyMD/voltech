@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -13,13 +13,14 @@ import {
   Phone, 
   Calendar, 
   Link as LinkIcon, 
-  MessageSquare,
   HelpCircle,
-  ArrowRight
+  ArrowRight,
+  LogIn
 } from 'lucide-react';
 import { useOrders } from '../context/OrderContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import AuthModal from '../components/AuthModal';
 import './Projects.css';
 
 const CATEGORIES = [
@@ -39,11 +40,27 @@ function Projects() {
   const isAr = language === 'ar';
   const navigate = useNavigate();
 
+  const isPhoneNumber = (val) => Boolean(val && /^\d+$/.test(val.replace(/[\s+-]/g, '')));
+  
+  const getInitialPhone = (u) => {
+    if (!u) return '';
+    if (u.phone) return u.phone;
+    if (u.username && isPhoneNumber(u.username)) return u.username;
+    return '';
+  };
+
+  const getInitialName = (u) => {
+    if (!u) return '';
+    if (u.name && !isPhoneNumber(u.name)) return u.name;
+    if (u.username && !isPhoneNumber(u.username)) return u.username;
+    return '';
+  };
+
   const [formData, setFormData] = useState({
     projectName: '',
     category: CATEGORIES[0].id,
-    customerName: user?.username || '',
-    customerPhone: '',
+    customerName: getInitialName(user),
+    customerPhone: getInitialPhone(user),
     deadline: '',
     description: '',
     projectLinks: '',
@@ -53,6 +70,17 @@ function Projects() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedProject, setSubmittedProject] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setFormData(prev => ({
+        ...prev,
+        customerName: prev.customerName || getInitialName(user),
+        customerPhone: prev.customerPhone || getInitialPhone(user)
+      }));
+    }
+  }, [user]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -62,6 +90,12 @@ function Projects() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (!user) {
+      setErrorMsg(isAr ? 'يجب تسجيل الدخول أولاً لتتمكن من إرسال المشروع ومتابعته في حسابك' : 'Please log in first to submit your project and track it in your account.');
+      setIsAuthModalOpen(true);
+      return;
+    }
 
     if (!formData.projectName.trim()) {
       setErrorMsg(isAr ? 'يرجى كتابة اسم المشروع' : 'Please provide a project name');
@@ -93,7 +127,8 @@ function Projects() {
         description: formData.description.trim(),
         projectLinks: formData.projectLinks.trim() || null,
         notes: formData.notes.trim() || null,
-        userId: user?.id || null,
+        userId: user.id || null,
+        userPhone: user.username || null,
         userEmail: user?.email || null,
         submittedAt: new Date().toISOString()
       };
@@ -113,8 +148,8 @@ function Projects() {
     setFormData({
       projectName: '',
       category: CATEGORIES[0].id,
-      customerName: user?.username || '',
-      customerPhone: '',
+      customerName: getInitialName(user),
+      customerPhone: getInitialPhone(user),
       deadline: '',
       description: '',
       projectLinks: '',
@@ -195,11 +230,11 @@ function Projects() {
                   <Clock size={28} />
                 </div>
                 <div className="notice-text">
-                  <h3>{isAr ? 'سيتم تسعير المشروع وإبلاغك قريباً' : 'We Will Price Your Project Soon!'}</h3>
+                  <h3>{isAr ? 'هنحدد سعر المشروع ونتواصل معاك برسالة قريباً' : 'We will price the project soon and text you soon.'}</h3>
                   <p>
                     {isAr 
-                      ? `فريقنا الهندسي بيراجع حالياً متطلبات مشروع "${submittedProject.projectName}". بمجرد اعتماد التسعير، هتقدر تشوف السعر وتحمّل فاتورة الـ PDF الرسمية من لوحة تحكمك.`
-                      : `Our engineering team is currently reviewing your project "${submittedProject.projectName}". As soon as pricing is set, you can view the quote and download your official PDF receipt directly from your dashboard.`}
+                      ? `تم استلام تفاصيل مشروع "${submittedProject.projectName}" بنجاح! فريقنا الهندسي بيراجع المتطلبات حالياً، وهنحدد سعر المشروع ونتواصل معاك برسالة قريباً على رقمك (${submittedProject.customerPhone}). تقدر تتابع حالة المشروع في حسابك.`
+                      : `We have received your project details for "${submittedProject.projectName}". Our team is reviewing the requirements, and we will price the project soon and text you soon at (${submittedProject.customerPhone}). You can track its status in your account.`}
                   </p>
                 </div>
               </div>
@@ -224,32 +259,14 @@ function Projects() {
               </div>
 
               <div className="success-actions">
-                <a 
-                  href={whatsappSupportUrl} 
-                  target="_blank" 
-                  rel="noreferrer" 
-                  className="btn btn-whatsapp"
+                <button 
+                  onClick={() => navigate('/my-orders')} 
+                  className="btn btn-submit-project"
+                  style={{ width: '100%' }}
                 >
-                  <MessageSquare size={18} />
-                  <span>{isAr ? 'تواصل معنا واتساب لمتابعة المشروع' : 'Chat on WhatsApp About Project'}</span>
-                </a>
-
-                {user ? (
-                  <button 
-                    onClick={() => navigate('/my-orders')} 
-                    className="btn btn-dashboard"
-                  >
-                    <FileText size={18} />
-                    <span>{isAr ? 'الانتقال إلى مشاريعي وطلباتي' : 'Go to My Projects & Orders'}</span>
-                  </button>
-                ) : (
-                  <button 
-                    onClick={() => navigate('/')} 
-                    className="btn btn-dashboard"
-                  >
-                    <span>{isAr ? 'العودة للرئيسية' : 'Back to Home'}</span>
-                  </button>
-                )}
+                  <FileText size={18} />
+                  <span>{isAr ? 'الانتقال إلى قائمة طلباتي ومشاريعي' : 'Go to My Orders & Projects'}</span>
+                </button>
 
                 <button 
                   onClick={resetForm} 
@@ -270,6 +287,44 @@ function Projects() {
               exit={{ opacity: 0, y: -20 }}
               transition={{ duration: 0.5 }}
             >
+              {!user && (
+                <div style={{
+                  background: 'rgba(168, 85, 247, 0.12)',
+                  border: '1px solid rgba(168, 85, 247, 0.35)',
+                  borderRadius: '14px',
+                  padding: '16px 20px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  marginBottom: '24px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <User size={22} color="#a855f7" />
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '1rem', color: '#ffffff' }}>
+                        {isAr ? 'يجب تسجيل الدخول لتقديم مشروعك' : 'Login Required to Submit Project'}
+                      </h4>
+                      <p style={{ margin: '2px 0 0', fontSize: '0.85rem', color: '#c084fc' }}>
+                        {isAr 
+                          ? 'سجل دخولك أو أنشئ حساب برقم هاتفك حتى يتم حفظ المشروع في حسابك وتصلك رسالة بالتسعير.' 
+                          : 'Please login or register with your phone to link this project to your account and receive price update.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setIsAuthModalOpen(true)}
+                    style={{ background: '#a855f7', borderColor: '#a855f7', padding: '8px 18px', fontSize: '0.9rem' }}
+                  >
+                    <LogIn size={15} style={{ display: 'inline', marginInlineEnd: '4px' }} />
+                    {isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Login / Register'}
+                  </button>
+                </div>
+              )}
+
               {errorMsg && (
                 <div className="form-error-banner">
                   <span>{errorMsg}</span>
@@ -460,6 +515,12 @@ function Projects() {
           )}
         </AnimatePresence>
       </div>
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onLoginSuccess={() => setIsAuthModalOpen(false)}
+      />
     </div>
   );
 }

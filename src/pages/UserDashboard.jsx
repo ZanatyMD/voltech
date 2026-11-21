@@ -4,18 +4,18 @@ import { useOrders } from '../context/OrderContext';
 import { useProducts } from '../context/ProductContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { Package, Clock, Truck, CheckCircle, XCircle, ShoppingBag, Download, FolderKanban, Sparkles, MessageSquare } from 'lucide-react';
+import { Package, Clock, Truck, CheckCircle, XCircle, ShoppingBag, Download, FolderKanban, Sparkles } from 'lucide-react';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import './UserDashboard.css';
 
 export default function UserDashboard() {
   const { user } = useAuth();
-  const { orders, projectOrders, updateOrderStatus, updateOrder } = useOrders();
+  const { orders, projectOrders, updateOrder } = useOrders();
   const { restoreStockForItems } = useProducts();
   const { t, language } = useLanguage();
   const isAr = language === 'ar';
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('orders');
+  const [activeTab, setActiveTab] = useState('all');
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [cancelStep, setCancelStep] = useState(1);
   const [cancelReason, setCancelReason] = useState('');
@@ -36,7 +36,7 @@ export default function UserDashboard() {
 
   const submitCancel = async () => {
     if (!cancellingOrderId) return;
-    const orderToCancel = orders.find(o => o.id === cancellingOrderId);
+    const orderToCancel = (orders || []).find(o => o.id === cancellingOrderId);
     if (orderToCancel) {
       if (!orderToCancel.stockRestored) {
         await restoreStockForItems(orderToCancel.items);
@@ -71,16 +71,299 @@ export default function UserDashboard() {
     if (effectiveStatus === 'Processing') return '33%';
     if (effectiveStatus === 'Shipped') return '66%';
     if (effectiveStatus === 'Delivered') return '100%';
-    return '0%'; // for cancelled/returned
+    return '0%';
   };
+
+  const totalOrdersCount = (orders?.length || 0) + (projectOrders?.length || 0);
+
+  const renderStoreOrderCard = (order) => (
+    <div className="user-order-card" key={order.id} style={{ marginBottom: '20px' }}>
+      <div className="user-order-header">
+        <div className="order-id-date">
+          <span className="order-id">Order #{order.orderNumber || order.id.slice(-6).toUpperCase()}</span>
+          <span className="order-date">{new Date(order.orderDate).toLocaleString()}</span>
+          <span style={{
+            fontSize: '0.72rem',
+            padding: '2px 8px',
+            borderRadius: '6px',
+            background: 'rgba(255, 255, 255, 0.08)',
+            color: 'var(--text-secondary)',
+            marginTop: '4px',
+            display: 'inline-block',
+            width: 'fit-content'
+          }}>
+            {t.user_payment_label} {order.paymentMethod === 'vodafone_cash' ? `📱 ${t.cart_vodafone_cash}` : order.paymentMethod === 'instapay' ? `💳 ${t.cart_instapay}` : `💵 ${t.cart_cash}`}
+          </span>
+        </div>
+        <div className="order-total-price">
+          {t.egp} {order.total.toFixed(2)}
+        </div>
+      </div>
+
+      {order.status !== 'Cancelled' && order.status !== 'Returned' ? (
+        <div className="order-stepper">
+          {order.status === 'Delayed' && (
+            <div style={{ marginBottom: '20px', color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '8px', padding: '12px', backgroundColor: 'rgba(245, 158, 11, 0.1)', borderRadius: '8px', width: '100%' }}>
+              <Clock size={20} />
+              <div>
+                <strong>{t.user_delay_title}</strong>
+                <p style={{ margin: '4px 0 0 0', fontSize: '0.9rem' }}>{t.user_delay_desc}</p>
+              </div>
+            </div>
+          )}
+          <div className="stepper-progress">
+            <div className="stepper-progress-bar" style={{ width: getProgressWidth(order.status) }}></div>
+          </div>
+          <div className="stepper-steps">
+            <div className={`stepper-step ${getStepStatus(order.status, 0)}`}>
+              <div className="step-circle"><Clock size={16} /></div>
+              <span className="step-label">{t.user_step_placed}</span>
+            </div>
+            <div className={`stepper-step ${getStepStatus(order.status, 1)}`}>
+              <div className="step-circle"><Package size={16} /></div>
+              <span className="step-label">{t.user_step_processing}</span>
+            </div>
+            <div className={`stepper-step ${getStepStatus(order.status, 2)}`}>
+              <div className="step-circle"><Truck size={16} /></div>
+              <span className="step-label">{t.user_step_shipped}</span>
+            </div>
+            <div className={`stepper-step ${getStepStatus(order.status, 3)}`}>
+              <div className="step-circle"><CheckCircle size={16} /></div>
+              <span className="step-label">{t.user_step_delivered}</span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className={`order-status-banner ${order.status.toLowerCase()}`}>
+          <XCircle size={18} />
+          <span>
+            {order.status === 'Cancelled' ? t.user_order_cancelled : t.user_order_returned}
+            {order.cancelReason && ` — "${order.cancelReason}"`}
+          </span>
+        </div>
+      )}
+
+      <div className="order-items-preview">
+        {order.items.map((item, idx) => (
+          <div className="preview-item" key={idx}>
+            <span className="preview-name">{item.name}</span>
+            <span className="preview-qty">x{item.quantity}</span>
+            <span className="preview-price">{t.egp} {(item.price * item.quantity).toFixed(2)}</span>
+          </div>
+        ))}
+        {order.deliveryFee !== undefined && order.deliveryFee > 0 && (
+          <div className="preview-item shipping-item" style={{ borderTop: '1px solid var(--border-color)', marginTop: '4px', paddingTop: '4px' }}>
+            <span className="preview-name">{t.cart_shipping_fee} {order.deliveryZone ? `(${order.deliveryZone})` : ''}</span>
+            <span className="preview-qty"></span>
+            <span className="preview-price">{t.egp} {order.deliveryFee.toFixed(2)}</span>
+          </div>
+        )}
+        {order.paymentFee !== undefined && order.paymentFee > 0 && (
+          <div className="preview-item shipping-item" style={{ borderTop: '1px solid var(--border-color)', marginTop: '4px', paddingTop: '4px', color: '#ff4d4d' }}>
+            <span className="preview-name">{t.cart_fee_label}</span>
+            <span className="preview-qty"></span>
+            <span className="preview-price">+{t.egp} {order.paymentFee.toFixed(2)}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="user-order-footer">
+        <button
+          className="btn btn-secondary"
+          onClick={() => generateInvoicePDF(order)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 14px',
+            fontSize: '0.85rem',
+            cursor: 'pointer'
+          }}
+        >
+          <Download size={15} />
+          {t.user_download_receipt || 'Download Receipt'}
+        </button>
+        <button 
+          className="btn-cancel"
+          onClick={() => handleCancelClick(order.id)}
+          disabled={order.status !== 'Pending' && order.status !== 'Delayed' && order.status !== 'Processing'}
+          title={order.status !== 'Pending' && order.status !== 'Delayed' && order.status !== 'Processing' ? 'Cannot cancel shipped orders' : ''}
+        >
+          Cancel Order
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderProjectCard = (project) => {
+    const isPriced = project.price && Number(project.price) > 0;
+    const statusColor = {
+      'Under Review': '#eab308',
+      'Priced': '#a855f7',
+      'In Progress': '#3b82f6',
+      'Completed': 'var(--volt-green)',
+      'Cancelled': '#ef4444'
+    }[project.status] || '#a855f7';
+
+    return (
+      <div 
+        key={project.id} 
+        className="user-project-card"
+        style={{
+          background: 'rgba(22, 27, 34, 0.85)',
+          border: '1px solid rgba(168, 85, 247, 0.35)',
+          borderRadius: '16px',
+          padding: '24px',
+          boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)',
+          marginBottom: '20px'
+        }}
+      >
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px', marginBottom: '16px' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+              <span style={{ background: '#a855f7', color: '#fff', fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', letterSpacing: '0.5px' }}>
+                CUSTOM PROJECT
+              </span>
+              <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#c084fc' }}>
+                {project.projectNumber || `#${project.id.slice(-6).toUpperCase()}`}
+              </span>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                • {new Date(project.createdAt || project.submittedAt).toLocaleDateString()}
+              </span>
+            </div>
+            <h3 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#ffffff' }}>
+              {project.projectName}
+            </h3>
+            <div style={{ marginTop: '4px' }}>
+              <span style={{ background: 'rgba(255, 255, 255, 0.08)', color: '#cbd5e1', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem' }}>
+                {project.categoryName || project.category || 'Custom Electronics'}
+              </span>
+            </div>
+          </div>
+
+          {/* Status Badge */}
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '6px 14px',
+            borderRadius: '8px',
+            fontWeight: 700,
+            fontSize: '0.85rem',
+            background: `${statusColor}22`,
+            color: statusColor,
+            border: `1px solid ${statusColor}55`
+          }}>
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor }}></span>
+            {project.status || 'Under Review'}
+          </div>
+        </div>
+
+        {/* Details & Description */}
+        <div style={{ marginBottom: '16px' }}>
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase' }}>
+            {isAr ? 'تفاصيل ومتطلبات المشروع:' : 'Project Scope & Requirements:'}
+          </div>
+          <div style={{
+            background: 'rgba(13, 17, 23, 0.7)',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            border: '1px solid rgba(255, 255, 255, 0.05)',
+            color: '#cbd5e1',
+            fontSize: '0.92rem',
+            lineHeight: '1.5',
+            whiteSpace: 'pre-wrap'
+          }}>
+            {project.description}
+          </div>
+        </div>
+
+        {/* Price & Action Section */}
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '14px',
+          padding: '14px 18px',
+          borderRadius: '12px',
+          background: isPriced ? 'rgba(0, 255, 136, 0.08)' : 'rgba(234, 179, 8, 0.08)',
+          border: `1px solid ${isPriced ? 'rgba(0, 255, 136, 0.25)' : 'rgba(234, 179, 8, 0.25)'}`
+        }}>
+          <div>
+            <div style={{ fontSize: '0.78rem', color: isPriced ? 'var(--volt-green)' : '#fde047', fontWeight: 700, textTransform: 'uppercase' }}>
+              {isAr ? 'سعر وتكلفة المشروع:' : 'Project Price:'}
+            </div>
+            {isPriced ? (
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#ffffff' }}>
+                {t.egp} {Number(project.price).toFixed(2)}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fef08a', fontSize: '0.92rem', fontWeight: 600, marginTop: '2px' }}>
+                <Clock size={16} />
+                <span>{isAr ? 'هنحدد سعر المشروع ونتواصل معاك برسالة قريباً' : 'We will price the project soon and text you soon.'}</span>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {isPriced ? (
+              <button
+                className="btn btn-primary"
+                onClick={() => generateProjectInvoicePDF(project)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', fontSize: '0.85rem' }}
+              >
+                <Download size={15} />
+                <span>{t.cart_download_receipt || 'Download Invoice (PDF)'}</span>
+              </button>
+            ) : (
+              <button
+                className="btn btn-secondary"
+                onClick={() => generateProjectInvoicePDF(project)}
+                title="Download Project Request Details"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', fontSize: '0.85rem', opacity: 0.8 }}
+              >
+                <Download size={15} />
+                <span>{isAr ? 'تحميل بيانات الطلب (PDF)' : 'Download Scope (PDF)'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Combined and sorted for 'all'
+  const combinedItems = [
+    ...(orders || []).map(o => ({ ...o, itemType: 'store' })),
+    ...(projectOrders || []).map(p => ({ ...p, itemType: 'project' }))
+  ].sort((a, b) => {
+    const dateA = new Date(a.orderDate || a.createdAt || a.submittedAt || 0);
+    const dateB = new Date(b.orderDate || b.createdAt || b.submittedAt || 0);
+    return dateB - dateA;
+  });
 
   return (
     <div className="container user-dashboard animate-fade-in-up">
       <div className="dashboard-header">
         <h1>{activeTab === 'projects' ? (t.projects_my_projects || 'My Projects') : t.user_my_orders}</h1>
-        <p>{activeTab === 'projects' ? (isAr ? 'تابع حالة تصنيع وتسعير مشاريعك الخاصة وحمّل فواتير الـ PDF' : 'Track the review, quotation, and build status of your custom hardware projects.') : t.user_orders_desc}</p>
+        <p>{activeTab === 'projects' ? (isAr ? 'تابع حالة تسعير وتنفيذ مشاريعك الخاصة' : 'Track the review, quotation, and build status of your custom hardware projects.') : t.user_orders_desc}</p>
 
-        <div className="dashboard-tabs" style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
+        <div className="dashboard-tabs" style={{ display: 'flex', gap: '10px', marginTop: '16px', flexWrap: 'wrap' }}>
+          <button 
+            className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+            onClick={() => setActiveTab('all')}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 18px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer', background: activeTab === 'all' ? 'var(--volt-green)' : 'rgba(255, 255, 255, 0.06)', color: activeTab === 'all' ? '#0d1117' : '#cbd5e1', border: '1px solid rgba(255, 255, 255, 0.1)' }}
+          >
+            <span>{isAr ? 'جميع الطلبات والمشاريع' : 'All Orders & Projects'}</span>
+            {totalOrdersCount > 0 && (
+              <span style={{ background: activeTab === 'all' ? '#0d1117' : 'rgba(255, 255, 255, 0.15)', color: activeTab === 'all' ? '#fff' : '#fff', borderRadius: '999px', padding: '2px 8px', fontSize: '0.75rem', fontWeight: 800 }}>
+                {totalOrdersCount}
+              </span>
+            )}
+          </button>
+
           <button 
             className={`tab-btn ${activeTab === 'orders' ? 'active' : ''}`}
             onClick={() => setActiveTab('orders')}
@@ -111,128 +394,33 @@ export default function UserDashboard() {
         </div>
       </div>
 
-      {activeTab === 'orders' ? (
-        orders.length === 0 ? (
-        <div className="empty-orders">
-          <ShoppingBag size={48} color="var(--text-muted)" />
-          <h2>{t.user_no_orders}</h2>
-          <p>{t.user_no_orders_desc}</p>
-          <Link to="/" className="btn btn-primary">{t.user_start_shopping}</Link>
-        </div>
+      {activeTab === 'all' ? (
+        combinedItems.length === 0 ? (
+          <div className="empty-orders">
+            <ShoppingBag size={48} color="var(--text-muted)" />
+            <h2>{t.user_no_orders}</h2>
+            <p>{t.user_no_orders_desc}</p>
+            <Link to="/" className="btn btn-primary">{t.user_start_shopping}</Link>
+          </div>
+        ) : (
+          <div className="orders-grid">
+            {combinedItems.map(item => item.itemType === 'store' ? renderStoreOrderCard(item) : renderProjectCard(item))}
+          </div>
+        )
+      ) : activeTab === 'orders' ? (
+        (!orders || orders.length === 0) ? (
+          <div className="empty-orders">
+            <ShoppingBag size={48} color="var(--text-muted)" />
+            <h2>{t.user_no_orders}</h2>
+            <p>{t.user_no_orders_desc}</p>
+            <Link to="/" className="btn btn-primary">{t.user_start_shopping}</Link>
+          </div>
+        ) : (
+          <div className="orders-grid">
+            {orders.map(order => renderStoreOrderCard(order))}
+          </div>
+        )
       ) : (
-        <div className="orders-grid">
-          {orders.map(order => (
-            <div className="user-order-card" key={order.id}>
-              <div className="user-order-header">
-                <div className="order-id-date">
-                  <span className="order-id">Order #{order.orderNumber || order.id.slice(-6).toUpperCase()}</span>
-                  <span className="order-date">{new Date(order.orderDate).toLocaleString()}</span>
-                  <span style={{
-                    fontSize: '0.72rem',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    background: 'rgba(255, 255, 255, 0.08)',
-                    color: 'var(--text-secondary)',
-                    marginTop: '4px',
-                    display: 'inline-block',
-                    width: 'fit-content'
-                  }}>
-                    {t.user_payment_label} {order.paymentMethod === 'vodafone_cash' ? `📱 ${t.cart_vodafone_cash}` : order.paymentMethod === 'instapay' ? `💳 ${t.cart_instapay}` : `💵 ${t.cart_cash}`}
-                  </span>
-                </div>
-                <div className="order-total-price">
-                  {t.egp} {order.total.toFixed(2)}
-                </div>
-              </div>
-
-              {order.status !== 'Cancelled' && order.status !== 'Returned' ? (
-                <div className="order-stepper">
-                  {order.status === 'Delayed' && (
-                    <div style={{ marginBottom: '20px', color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '8px', padding: '12px', backgroundColor: 'rgba(245, 158, 11, 0.1)', borderRadius: '8px', width: '100%' }}>
-                      <Clock size={20} />
-                      <strong>Order is going to be a little late, please wait!</strong>
-                    </div>
-                  )}
-                  <div className="stepper-progress" style={{ width: getProgressWidth(order.status) }}></div>
-                  
-                  <div className={`stepper-step ${getStepStatus(order.status, 0)}`}>
-                    <div className="step-icon"><Clock size={16} /></div>
-                    <span className="step-label">Placed</span>
-                  </div>
-                  
-                  <div className={`stepper-step ${getStepStatus(order.status, 1)}`}>
-                    <div className="step-icon"><Package size={16} /></div>
-                    <span className="step-label">Processing</span>
-                  </div>
-                  
-                  <div className={`stepper-step ${getStepStatus(order.status, 2)}`}>
-                    <div className="step-icon"><Truck size={16} /></div>
-                    <span className="step-label">Shipped</span>
-                  </div>
-                  
-                  <div className={`stepper-step ${getStepStatus(order.status, 3)}`}>
-                    <div className="step-icon"><CheckCircle size={16} /></div>
-                    <span className="step-label">Delivered</span>
-                  </div>
-                </div>
-              ) : (
-                <div style={{ marginBottom: '24px', color: order.status === 'Cancelled' ? '#ff3b30' : '#f97316', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <XCircle size={20} />
-                  <strong>Order {order.status}</strong>
-                </div>
-              )}
-
-              <div className="user-order-items">
-                {order.items.map((item, idx) => (
-                  <div className="user-order-item" key={idx}>
-                    <div className="item-qty-name">
-                      <span className="item-qty">{item.quantity}x</span>
-                      <span>{item.name}</span>
-                      {item.customSpecification && (
-                        <span style={{ color: 'var(--volt-green)', fontSize: '0.8rem', marginLeft: '6px' }}>
-                          [{item.customSpecification}]
-                        </span>
-                      )}
-                    </div>
-                    <span className="item-price">{t.egp} {(item.price * item.quantity).toFixed(2)}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="user-order-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                <button 
-                  className="btn btn-secondary btn-download-receipt"
-                  onClick={() => generateInvoicePDF(order)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px 16px',
-                    fontSize: '0.85rem',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(126, 200, 67, 0.3)',
-                    background: 'rgba(126, 200, 67, 0.1)',
-                    color: 'var(--volt-green)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Download size={15} />
-                  {t.user_download_receipt || 'Download Receipt'}
-                </button>
-                <button 
-                  className="btn-cancel"
-                  onClick={() => handleCancelClick(order.id)}
-                  disabled={order.status !== 'Pending' && order.status !== 'Delayed' && order.status !== 'Processing'}
-                  title={order.status !== 'Pending' && order.status !== 'Delayed' && order.status !== 'Processing' ? 'Cannot cancel shipped orders' : ''}
-                >
-                  Cancel Order
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )) : (
-        /* Custom Projects View */
         (!projectOrders || projectOrders.length === 0) ? (
           <div className="empty-orders">
             <FolderKanban size={48} color="#a855f7" />
@@ -244,159 +432,8 @@ export default function UserDashboard() {
             </Link>
           </div>
         ) : (
-          <div className="projects-user-grid" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {projectOrders.map(project => {
-              const isPriced = project.price && Number(project.price) > 0;
-              const statusColor = {
-                'Under Review': '#eab308',
-                'Priced': '#a855f7',
-                'In Progress': '#3b82f6',
-                'Completed': 'var(--volt-green)',
-                'Cancelled': '#ef4444'
-              }[project.status] || '#a855f7';
-
-              return (
-                <div 
-                  key={project.id} 
-                  className="user-project-card"
-                  style={{
-                    background: 'rgba(22, 27, 34, 0.85)',
-                    border: '1px solid rgba(168, 85, 247, 0.3)',
-                    borderRadius: '16px',
-                    padding: '24px',
-                    boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)'
-                  }}
-                >
-                  {/* Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px', marginBottom: '16px' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                        <span style={{ background: '#a855f7', color: '#fff', fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '4px' }}>
-                          PROJECT
-                        </span>
-                        <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#c084fc' }}>
-                          {project.projectNumber || `#${project.id.slice(-6).toUpperCase()}`}
-                        </span>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          • {new Date(project.createdAt || project.submittedAt).toLocaleDateString()}
-                        </span>
-                      </div>
-                      <h3 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#ffffff' }}>
-                        {project.projectName}
-                      </h3>
-                      <div style={{ marginTop: '4px' }}>
-                        <span style={{ background: 'rgba(255, 255, 255, 0.08)', color: '#cbd5e1', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem' }}>
-                          {project.categoryName || project.category || 'Custom Electronics'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Status Badge */}
-                    <div style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 14px',
-                      borderRadius: '8px',
-                      fontWeight: 700,
-                      fontSize: '0.85rem',
-                      background: `${statusColor}22`,
-                      color: statusColor,
-                      border: `1px solid ${statusColor}55`
-                    }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor }}></span>
-                      {project.status || 'Under Review'}
-                    </div>
-                  </div>
-
-                  {/* Details & Description */}
-                  <div style={{ marginBottom: '16px' }}>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase' }}>
-                      {isAr ? 'تفاصيل ومتطلبات المشروع:' : 'Project Scope & Requirements:'}
-                    </div>
-                    <div style={{
-                      background: 'rgba(13, 17, 23, 0.7)',
-                      padding: '12px 16px',
-                      borderRadius: '10px',
-                      border: '1px solid rgba(255, 255, 255, 0.05)',
-                      color: '#cbd5e1',
-                      fontSize: '0.92rem',
-                      lineHeight: '1.5',
-                      whiteSpace: 'pre-wrap'
-                    }}>
-                      {project.description}
-                    </div>
-                  </div>
-
-                  {/* Price & Action Section */}
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '14px',
-                    padding: '14px 18px',
-                    borderRadius: '12px',
-                    background: isPriced ? 'rgba(0, 255, 136, 0.08)' : 'rgba(234, 179, 8, 0.08)',
-                    border: `1px solid ${isPriced ? 'rgba(0, 255, 136, 0.25)' : 'rgba(234, 179, 8, 0.25)'}`
-                  }}>
-                    <div>
-                      <div style={{ fontSize: '0.78rem', color: isPriced ? 'var(--volt-green)' : '#fde047', fontWeight: 700, textTransform: 'uppercase' }}>
-                        {isAr ? 'سعر وتكلفة المشروع:' : 'Project Price:'}
-                      </div>
-                      {isPriced ? (
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#ffffff' }}>
-                          {t.egp} {Number(project.price).toFixed(2)}
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fef08a', fontSize: '0.92rem', fontWeight: 600, marginTop: '2px' }}>
-                          <Clock size={16} />
-                          <span>{isAr ? 'قيد المراجعة والتسعير — سنبلغك بالسعر قريباً' : 'Price Pending — We will set the price soon'}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                      <a
-                        href={`https://wa.me/201503476600?text=${encodeURIComponent(
-                          isAr 
-                            ? `مرحباً، أستفسر بخصوص مشروعي "${project.projectName}" (كود: ${project.projectNumber || project.id.slice(-6)}).` 
-                            : `Hello, inquiring about my project "${project.projectName}" (Code: ${project.projectNumber || project.id.slice(-6)}).`
-                        )}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-secondary"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', fontSize: '0.85rem' }}
-                      >
-                        <MessageSquare size={15} color="#22c55e" />
-                        <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
-                      </a>
-
-                      {isPriced ? (
-                        <button
-                          className="btn btn-primary"
-                          onClick={() => generateProjectInvoicePDF(project)}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', fontSize: '0.85rem' }}
-                        >
-                          <Download size={15} />
-                          <span>{t.cart_download_receipt || 'Download Invoice (PDF)'}</span>
-                        </button>
-                      ) : (
-                        <button
-                          className="btn btn-secondary"
-                          onClick={() => generateProjectInvoicePDF(project)}
-                          title="Download Project Request Details"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', fontSize: '0.85rem', opacity: 0.8 }}
-                        >
-                          <Download size={15} />
-                          <span>{isAr ? 'تحميل بيانات الطلب (PDF)' : 'Download Scope (PDF)'}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="projects-user-grid">
+            {projectOrders.map(project => renderProjectCard(project))}
           </div>
         )
       )}

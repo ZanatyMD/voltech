@@ -205,20 +205,28 @@
 .navbar-links {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .nav-link {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-radius: 30px;
   text-decoration: none;
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-secondary);
   transition: all 0.3s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.nav-link span {
+  white-space: nowrap;
+  display: inline-block;
 }
 
 .nav-link:hover {
