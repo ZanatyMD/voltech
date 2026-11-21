@@ -20,6 +20,7 @@ function ProductForm({ product, onClose }) {
     category: categories && categories.length > 0 ? categories[0] : '',
     originalPrice: '',
     currentPrice: '',
+    realPrice: '',
     stock: '',
     imageUrl: '',
     galleryImages: [],
@@ -35,6 +36,7 @@ function ProductForm({ product, onClose }) {
         category: product.category,
         originalPrice: product.originalPrice,
         currentPrice: product.currentPrice,
+        realPrice: product.realPrice !== undefined ? product.realPrice : '',
         stock: product.stock,
         imageUrl: product.imageUrl || '',
         galleryImages: product.galleryImages || [],
@@ -48,7 +50,7 @@ function ProductForm({ product, onClose }) {
   const handleAddVariant = () => {
     setFormData(prev => ({
       ...prev,
-      variants: [...(prev.variants || []), { name: '', currentPrice: prev.currentPrice || '', stock: prev.stock || '' }]
+      variants: [...(prev.variants || []), { name: '', currentPrice: prev.currentPrice || '', realPrice: prev.realPrice || '', stock: prev.stock || '' }]
     }));
   };
 
@@ -213,6 +215,7 @@ function ProductForm({ product, onClose }) {
       .map(v => ({
         name: v.name.trim(),
         currentPrice: parseFloat(v.currentPrice) || parseFloat(formData.currentPrice),
+        realPrice: parseFloat(v.realPrice) !== undefined && !isNaN(parseFloat(v.realPrice)) ? parseFloat(v.realPrice) : (parseFloat(formData.realPrice) || 0),
         stock: v.stock !== '' ? parseInt(v.stock, 10) : parseInt(formData.stock, 10)
       }));
 
@@ -220,6 +223,7 @@ function ProductForm({ product, onClose }) {
       ...formData,
       originalPrice: parseFloat(formData.originalPrice),
       currentPrice: parseFloat(formData.currentPrice),
+      realPrice: parseFloat(formData.realPrice) || 0,
       stock: parseInt(formData.stock, 10),
       variants: formattedVariants,
       requiresSpecification: Boolean(formData.requiresSpecification)
@@ -275,7 +279,7 @@ function ProductForm({ product, onClose }) {
 
           <div className="form-row">
             <div className="form-group flex-1">
-              <label className="form-label">Base Price (EGP)</label>
+              <label className="form-label">Selling Price (EGP) *</label>
               <input
                 type="number"
                 name="currentPrice"
@@ -285,6 +289,22 @@ function ProductForm({ product, onClose }) {
                 value={formData.currentPrice}
                 onChange={handleChange}
                 required
+              />
+            </div>
+            <div className="form-group flex-1">
+              <label className="form-label" style={{ color: 'var(--volt-yellow)' }}>
+                Real / Cost Price (EGP) *
+              </label>
+              <input
+                type="number"
+                name="realPrice"
+                step="0.01"
+                min="0"
+                className="form-input"
+                value={formData.realPrice}
+                onChange={handleChange}
+                placeholder="Cost to us"
+                style={{ borderColor: 'rgba(234, 179, 8, 0.4)' }}
               />
             </div>
             <div className="form-group flex-1">
@@ -344,13 +364,23 @@ function ProductForm({ product, onClose }) {
                     />
                     <input
                       type="number"
-                      placeholder="Price (EGP)"
+                      placeholder="Selling (EGP)"
                       step="0.01"
                       min="0"
                       className="form-input variant-input-price"
                       value={variant.currentPrice}
                       onChange={(e) => handleVariantChange(index, 'currentPrice', e.target.value)}
                       required
+                    />
+                    <input
+                      type="number"
+                      placeholder="Real Cost (EGP)"
+                      step="0.01"
+                      min="0"
+                      className="form-input variant-input-cost"
+                      value={variant.realPrice !== undefined ? variant.realPrice : ''}
+                      onChange={(e) => handleVariantChange(index, 'realPrice', e.target.value)}
+                      title="Real cost price for this variant"
                     />
                     <input
                       type="number"

@@ -4,7 +4,7 @@ import { useOrders } from '../context/OrderContext';
 import { useCategories } from '../context/CategoryContext';
 import ProductForm from '../components/admin/ProductForm';
 import OrderEditModal from '../components/admin/OrderEditModal';
-import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText } from 'lucide-react';
+import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText, TrendingUp } from 'lucide-react';
 import Barcode from 'react-barcode';
 import JsBarcode from 'jsbarcode';
 import jsPDF from 'jspdf';
@@ -13,6 +13,7 @@ import { logoBase64 } from '../assets/logoBase64';
 import { AmiriFont } from '../assets/AmiriFont';
 import { smartSearch } from '../utils/search';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
+import IncomeTab from '../components/admin/IncomeTab';
 import './AdminDashboard.css';
 
 function AdminDashboard() {
@@ -718,6 +719,14 @@ function AdminDashboard() {
           Products
         </button>
         <button 
+          className={`tab-btn ${activeTab === 'income' ? 'active' : ''}`} 
+          onClick={() => setActiveTab('income')}
+          style={{ position: 'relative' }}
+        >
+          <TrendingUp size={18} />
+          Income & Profits
+        </button>
+        <button 
           className={`tab-btn ${activeTab === 'orders' ? 'active' : ''}`} 
           onClick={() => setActiveTab('orders')}
         >
@@ -803,8 +812,34 @@ function AdminDashboard() {
                     <div className="product-row-info">
                       <span className="product-row-name">{product.name}</span>
                       <span className="product-row-category">{product.category}</span>
-                      <div className="product-row-price">
-                        <span className="current">EGP {product.currentPrice.toFixed(2)}</span>
+                      <div className="product-row-price" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span className="current" title="Store Selling Price">Store: EGP {product.currentPrice.toFixed(2)}</span>
+                        {product.realPrice !== undefined && Number(product.realPrice) > 0 && (
+                          <span style={{
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            background: 'rgba(234, 179, 8, 0.15)',
+                            color: '#fef08a',
+                            border: '1px solid rgba(234, 179, 8, 0.3)'
+                          }} title="Real cost price to Voltech">
+                            Real Cost: EGP {Number(product.realPrice).toFixed(2)}
+                          </span>
+                        )}
+                        {product.realPrice !== undefined && Number(product.realPrice) > 0 && product.currentPrice > product.realPrice && (
+                          <span style={{
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            background: 'rgba(0, 255, 136, 0.12)',
+                            color: 'var(--volt-green)',
+                            border: '1px solid rgba(0, 255, 136, 0.25)'
+                          }} title="Unit Net Profit">
+                            Profit: +EGP {(product.currentPrice - Number(product.realPrice)).toFixed(2)}
+                          </span>
+                        )}
                         {product.originalPrice > product.currentPrice && <span className="original">EGP {product.originalPrice.toFixed(2)}</span>}
                       </div>
                       {product.variants && product.variants.length > 0 && (
@@ -854,8 +889,34 @@ function AdminDashboard() {
                       <div className="product-row-info">
                         <span className="product-row-name">{product.name}</span>
                         <span className="product-row-category">{product.category}</span>
-                        <div className="product-row-price">
-                          <span className="current">EGP {product.currentPrice.toFixed(2)}</span>
+                        <div className="product-row-price" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span className="current" title="Store Selling Price">Store: EGP {product.currentPrice.toFixed(2)}</span>
+                          {product.realPrice !== undefined && Number(product.realPrice) > 0 && (
+                            <span style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              background: 'rgba(234, 179, 8, 0.15)',
+                              color: '#fef08a',
+                              border: '1px solid rgba(234, 179, 8, 0.3)'
+                            }} title="Real cost price to Voltech">
+                              Real Cost: EGP {Number(product.realPrice).toFixed(2)}
+                            </span>
+                          )}
+                          {product.realPrice !== undefined && Number(product.realPrice) > 0 && product.currentPrice > product.realPrice && (
+                            <span style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              background: 'rgba(0, 255, 136, 0.12)',
+                              color: 'var(--volt-green)',
+                              border: '1px solid rgba(0, 255, 136, 0.25)'
+                            }} title="Unit Net Profit">
+                              Profit: +EGP {(product.currentPrice - Number(product.realPrice)).toFixed(2)}
+                            </span>
+                          )}
                           {product.originalPrice > product.currentPrice && <span className="original">EGP {product.originalPrice.toFixed(2)}</span>}
                         </div>
                         {product.variants && product.variants.length > 0 && (
@@ -896,6 +957,8 @@ function AdminDashboard() {
             </div>
           )}
         </>
+      ) : activeTab === 'income' ? (
+        <IncomeTab orders={orders} projectOrders={projectOrders} products={products} />
       ) : activeTab === 'orders' ? (
         <>
         {/* Settings Card (Shipping Rate) */}
