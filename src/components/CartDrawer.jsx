@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useOrders } from '../context/OrderContext';
+import { useProducts } from '../context/ProductContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { showToast } from './Toast';
-import { X, Minus, Plus, Trash2, Send, Loader, CheckCircle } from 'lucide-react';
+import { X, Minus, Plus, Trash2, Send, Loader, CheckCircle, Wrench, Download } from 'lucide-react';
+import { generateInvoicePDF } from '../utils/generateInvoicePDF';
 import AuthModal from './AuthModal';
 import vodafoneLogo from '../assets/vodafone-cash-logo.png';
 import instapayLogo from '../assets/instapay-logo.png';
@@ -12,7 +14,8 @@ import './CartDrawer.css';
 
 function CartDrawer() {
   const { cartItems, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, updateCustomSpecification, cartTotal, clearCart } = useCart();
-  const { addOrder, damiettaShippingFee } = useOrders();
+  const { addOrder, damiettaShippingFee, projectAssemblyFee } = useOrders();
+  const { deductStockForItems } = useProducts();
   const { user } = useAuth();
   const { t, isArabic } = useLanguage();
   
@@ -21,10 +24,12 @@ function CartDrawer() {
   const [isDelivery, setIsDelivery] = useState(false);
   const [deliveryType, setDeliveryType] = useState('damietta'); // 'damietta' or 'outside'
   const [deliveryLocation, setDeliveryLocation] = useState('');
+  const [isProjectAssembly, setIsProjectAssembly] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showThankYou, setShowThankYou] = useState(false);
   const [thankYouMessage, setThankYouMessage] = useState('');
+  const [placedOrder, setPlacedOrder] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState(false);
 
@@ -58,8 +63,12 @@ function CartDrawer() {
   const currentDeliveryFee = isDelivery 
     ? (deliveryType === 'damietta' ? safeDamiettaFee : 0) 
     : 0;
+
+  const currentAssemblyFee = isProjectAssembly 
+    ? (typeof projectAssemblyFee === 'number' ? projectAssemblyFee : (parseFloat(projectAssemblyFee) || 0)) 
+    : 0;
   
-  const baseOrderTotal = (Number(cartTotal) || 0) + currentDeliveryFee;
+  const baseOrderTotal = (Number(cartTotal) || 0) + currentDeliveryFee + currentAssemblyFee;
   const vodafoneFee = paymentMethod === 'vodafone_cash' ? Math.round(baseOrderTotal * 0.01 * 100) / 100 : 0;
   const finalOrderTotal = baseOrderTotal + vodafoneFee;
 
@@ -110,6 +119,8 @@ function CartDrawer() {
         deliveryZone: isDelivery ? (deliveryType === 'damietta' ? 'New Damietta' : 'Outside New Damietta') : 'Store Pickup',
         deliveryLocation: isDelivery ? deliveryLocation : 'Store Pickup',
         deliveryFee: currentDeliveryFee,
+        isProjectAssembly,
+        projectAssemblyFee: currentAssemblyFee,
         paymentFee: vodafoneFee,
         shippingPending: isOutside,
         paymentMethod,
@@ -117,14 +128,22 @@ function CartDrawer() {
           id: item.id,
           sku: item.sku || 'N/A',
           name: item.selectedVariant ? `${item.name} (${item.selectedVariant})` : item.name,
+          productName: item.name,
+          selectedVariant: item.selectedVariant || null,
           customSpecification: item.customSpecification ? item.customSpecification.trim() : null,
           price: item.currentPrice,
           quantity: item.quantity
         })),
-        total: finalOrderTotal
+        total: finalOrderTotal,
+        stockDeducted: true,
+        stockRestored: false
       };
       
-      await addOrder(orderData);
+      // Auto-reduce stock for main product and specific variants
+      await deductStockForItems(cartItems);
+
+      const createdOrder = await addOrder(orderData);
+      setPlacedOrder(createdOrder);
 
       if (paymentMethod === 'vodafone_cash') {
         setThankYouMessage("vcash");
@@ -146,6 +165,7 @@ function CartDrawer() {
       setCustomerPhone('');
       setDeliveryLocation('');
       setIsDelivery(false);
+      setIsProjectAssembly(false);
       setPaymentMethod('cash');
 
     } catch (error) {
@@ -270,7 +290,84 @@ function CartDrawer() {
               </p>
             )}
 
-            <button className="btn btn-primary" style={{ marginTop: '20px', width: '100%' }} onClick={handleCloseThankYou}>
+            {placedOrder && (
+              <div className="thankyou-order-summary" style={{
+                background: 'rgba(0, 0, 0, 0.3)',
+                borderRadius: '12px',
+                border: '1px solid var(--border-color)',
+                padding: '14px',
+                marginTop: '16px',
+                marginBottom: '12px',
+                textAlign: 'left'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--volt-green)' }}>
+                    Order #{placedOrder.orderNumber || (placedOrder.id ? placedOrder.id.slice(-6).toUpperCase() : '')}
+                  </span>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    {placedOrder.isDelivery ? (placedOrder.deliveryZone || 'Delivery') : 'Store Pickup'}
+                  </span>
+                </div>
+
+                <div style={{ maxHeight: '140px', overflowY: 'auto', marginBottom: '8px' }}>
+                  {placedOrder.items && placedOrder.items.map((item, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', padding: '4px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
+                      <div>
+                        <span>{item.quantity}x {item.name}</span>
+                        {item.customSpecification && (
+                          <span style={{ display: 'block', fontSize: '0.74rem', color: 'var(--volt-green)' }}>
+                            [{item.customSpecification}]
+                          </span>
+                        )}
+                      </div>
+                      <span style={{ fontWeight: 600 }}>{t.egp} {(item.price * item.quantity).toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {(placedOrder.isProjectAssembly || (placedOrder.projectAssemblyFee && placedOrder.projectAssemblyFee > 0)) && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--volt-green)', padding: '4px 0' }}>
+                    <span>🔧 {t.checkout_assembly_title || 'Project Assembly'}</span>
+                    <span>+{t.egp} {Number(placedOrder.projectAssemblyFee).toFixed(2)}</span>
+                  </div>
+                )}
+
+                {placedOrder.isDelivery && placedOrder.deliveryFee > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '4px 0' }}>
+                    <span>🚚 {t.cart_delivery_fee || 'Delivery Fee'}</span>
+                    <span>+{t.egp} {Number(placedOrder.deliveryFee).toFixed(2)}</span>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '8px', marginTop: '4px' }}>
+                  <span>{t.cart_total || 'Total'}:</span>
+                  <span style={{ color: 'var(--volt-green)' }}>{t.egp} {Number(placedOrder.total).toFixed(2)}</span>
+                </div>
+              </div>
+            )}
+
+            {placedOrder && (
+              <button 
+                className="btn btn-primary" 
+                style={{ 
+                  marginTop: '10px', 
+                  width: '100%', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'center', 
+                  gap: '8px',
+                  background: 'rgba(126, 200, 67, 0.2)',
+                  border: '1px solid rgba(126, 200, 67, 0.5)',
+                  color: 'var(--volt-green)'
+                }} 
+                onClick={() => generateInvoicePDF(placedOrder)}
+              >
+                <Download size={18} />
+                {t.cart_download_receipt || 'Download Receipt (PDF)'}
+              </button>
+            )}
+
+            <button className="btn btn-secondary" style={{ marginTop: '10px', width: '100%' }} onClick={handleCloseThankYou}>
               {t.thankyou_continue}
             </button>
           </div>
@@ -393,6 +490,14 @@ function CartDrawer() {
                       )}
                     </div>
                   )}
+                  {isProjectAssembly && currentAssemblyFee > 0 && (
+                    <div className="summary-row assembly-fee-row" style={{ color: 'var(--volt-green)' }}>
+                      <span>{t.checkout_assembly_label || 'Project Assembly:'}</span>
+                      <span className="shipping-badge" style={{ background: 'rgba(126, 200, 67, 0.15)', color: 'var(--volt-green)', border: '1px solid rgba(126, 200, 67, 0.3)' }}>
+                        +{t.egp} {currentAssemblyFee.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
                   {paymentMethod === 'vodafone_cash' && vodafoneFee > 0 && (
                     <div className="summary-row vcash-fee-row" style={{ color: '#ff4d4d' }}>
                       <span>{t.cart_vcash_fee}</span>
@@ -512,6 +617,47 @@ function CartDrawer() {
                           </div>
                         </div>
                       )}
+
+                      {/* Project Assembly Service Question */}
+                      <div className="project-assembly-card animate-fade-in-up" style={{
+                        background: 'rgba(255, 255, 255, 0.03)',
+                        border: isProjectAssembly ? '1px solid var(--volt-green)' : '1px solid var(--border-color)',
+                        borderRadius: '12px',
+                        padding: '14px',
+                        marginTop: '12px',
+                        marginBottom: '4px',
+                        transition: 'all 0.2s ease'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                          <Wrench size={18} color="var(--volt-green)" />
+                          <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                            {t.checkout_assembly_title || 'Project Assembly Service'}
+                          </strong>
+                        </div>
+                        <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 10px 0', lineHeight: 1.4 }}>
+                          {t.checkout_assembly_msg || 'Would you like us to assemble the entire project for you in one piece?'}
+                        </p>
+                        <div className="delivery-toggle" style={{ margin: 0 }}>
+                          <label className={`delivery-option ${!isProjectAssembly ? 'selected' : ''}`}>
+                            <input 
+                              type="radio" 
+                              name="assemblyOption" 
+                              checked={!isProjectAssembly} 
+                              onChange={() => setIsProjectAssembly(false)} 
+                            />
+                            {t.checkout_assembly_no || 'No thanks'}
+                          </label>
+                          <label className={`delivery-option ${isProjectAssembly ? 'selected' : ''}`}>
+                            <input 
+                              type="radio" 
+                              name="assemblyOption" 
+                              checked={isProjectAssembly} 
+                              onChange={() => setIsProjectAssembly(true)} 
+                            />
+                            {t.checkout_assembly_yes || 'Yes, assemble it'} {currentAssemblyFee > 0 ? `(+${t.egp} ${currentAssemblyFee})` : ''}
+                          </label>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Payment Method Selection */}

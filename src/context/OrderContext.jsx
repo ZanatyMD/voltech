@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs, query, where, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 
@@ -15,10 +15,51 @@ export function OrderProvider({ children }) {
     return saved !== null ? parseFloat(saved) : 40;
   });
 
-  const updateDamiettaShippingFee = (newFee) => {
+  const [projectAssemblyFee, setProjectAssemblyFee] = useState(() => {
+    const saved = localStorage.getItem('voltech-assembly-fee');
+    return saved !== null ? parseFloat(saved) : 0;
+  });
+
+  // Sync settings with Firestore
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, 'settings', 'rates'), (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data.damiettaShippingFee !== undefined) {
+          setDamiettaShippingFee(Number(data.damiettaShippingFee));
+          localStorage.setItem('voltech-damietta-shipping', data.damiettaShippingFee.toString());
+        }
+        if (data.projectAssemblyFee !== undefined) {
+          setProjectAssemblyFee(Number(data.projectAssemblyFee));
+          localStorage.setItem('voltech-assembly-fee', data.projectAssemblyFee.toString());
+        }
+      }
+    }, (err) => {
+      console.warn("Firestore settings listen warning:", err);
+    });
+    return () => unsub();
+  }, []);
+
+  const updateDamiettaShippingFee = async (newFee) => {
     const val = parseFloat(newFee) >= 0 ? parseFloat(newFee) : 40;
     setDamiettaShippingFee(val);
     localStorage.setItem('voltech-damietta-shipping', val.toString());
+    try {
+      await setDoc(doc(db, 'settings', 'rates'), { damiettaShippingFee: val }, { merge: true });
+    } catch (e) {
+      console.error("Error updating shipping fee in Firestore:", e);
+    }
+  };
+
+  const updateProjectAssemblyFee = async (newFee) => {
+    const val = parseFloat(newFee) >= 0 ? parseFloat(newFee) : 0;
+    setProjectAssemblyFee(val);
+    localStorage.setItem('voltech-assembly-fee', val.toString());
+    try {
+      await setDoc(doc(db, 'settings', 'rates'), { projectAssemblyFee: val }, { merge: true });
+    } catch (e) {
+      console.error("Error updating assembly fee in Firestore:", e);
+    }
   };
 
   useEffect(() => {
@@ -124,7 +165,8 @@ export function OrderProvider({ children }) {
   return (
     <OrderContext.Provider value={{ 
       orders, addOrder, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, loading,
-      damiettaShippingFee, updateDamiettaShippingFee
+      damiettaShippingFee, updateDamiettaShippingFee,
+      projectAssemblyFee, updateProjectAssemblyFee
     }}>
       {children}
     </OrderContext.Provider>

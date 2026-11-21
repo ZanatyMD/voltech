@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import demoProducts from '../data/demoProducts';
 
@@ -88,6 +88,96 @@ export function ProductProvider({ children }) {
     }
   };
 
+  const deductStockForItems = async (items) => {
+    if (!items || !Array.isArray(items)) return;
+    for (const item of items) {
+      if (!item.id) continue;
+      const qty = parseInt(item.quantity, 10) || 1;
+      try {
+        const prodRef = doc(db, 'products', String(item.id));
+        const prodSnap = await getDoc(prodRef);
+        if (!prodSnap.exists()) continue;
+        const prod = prodSnap.data();
+
+        let updatedVariants = prod.variants;
+        const targetVariant = item.selectedVariant || (
+          item.name && item.name.includes('(') && item.name.includes(')')
+            ? item.name.slice(item.name.indexOf('(') + 1, item.name.lastIndexOf(')')).trim()
+            : null
+        );
+
+        if (Array.isArray(prod.variants) && prod.variants.length > 0 && targetVariant) {
+          updatedVariants = prod.variants.map(v => {
+            if (v.name === targetVariant || (item.name && item.name.includes(`(${v.name})`))) {
+              const currentVarStock = parseInt(v.stock !== undefined ? v.stock : prod.stock, 10) || 0;
+              return {
+                ...v,
+                stock: Math.max(0, currentVarStock - qty)
+              };
+            }
+            return v;
+          });
+        }
+
+        const currentTotalStock = parseInt(prod.stock, 10) || 0;
+        const updatedTotalStock = Math.max(0, currentTotalStock - qty);
+
+        await updateDoc(prodRef, {
+          stock: updatedTotalStock,
+          ...(updatedVariants ? { variants: updatedVariants } : {}),
+          updatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        console.error(`Error deducting stock for product ${item.id}:`, e);
+      }
+    }
+  };
+
+  const restoreStockForItems = async (items) => {
+    if (!items || !Array.isArray(items)) return;
+    for (const item of items) {
+      if (!item.id) continue;
+      const qty = parseInt(item.quantity, 10) || 1;
+      try {
+        const prodRef = doc(db, 'products', String(item.id));
+        const prodSnap = await getDoc(prodRef);
+        if (!prodSnap.exists()) continue;
+        const prod = prodSnap.data();
+
+        let updatedVariants = prod.variants;
+        const targetVariant = item.selectedVariant || (
+          item.name && item.name.includes('(') && item.name.includes(')')
+            ? item.name.slice(item.name.indexOf('(') + 1, item.name.lastIndexOf(')')).trim()
+            : null
+        );
+
+        if (Array.isArray(prod.variants) && prod.variants.length > 0 && targetVariant) {
+          updatedVariants = prod.variants.map(v => {
+            if (v.name === targetVariant || (item.name && item.name.includes(`(${v.name})`))) {
+              const currentVarStock = parseInt(v.stock !== undefined ? v.stock : prod.stock, 10) || 0;
+              return {
+                ...v,
+                stock: currentVarStock + qty
+              };
+            }
+            return v;
+          });
+        }
+
+        const currentTotalStock = parseInt(prod.stock, 10) || 0;
+        const updatedTotalStock = currentTotalStock + qty;
+
+        await updateDoc(prodRef, {
+          stock: updatedTotalStock,
+          ...(updatedVariants ? { variants: updatedVariants } : {}),
+          updatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        console.error(`Error restoring stock for product ${item.id}:`, e);
+      }
+    }
+  };
+
   const getProduct = (id) => products.find(p => p.id === id);
 
   const stats = {
@@ -98,7 +188,17 @@ export function ProductProvider({ children }) {
   };
 
   return (
-    <ProductContext.Provider value={{ products, addProduct, updateProduct, deleteProduct, getProduct, stats, loading }}>
+    <ProductContext.Provider value={{ 
+      products, 
+      addProduct, 
+      updateProduct, 
+      deleteProduct, 
+      deductStockForItems,
+      restoreStockForItems,
+      getProduct, 
+      stats, 
+      loading 
+    }}>
       {children}
     </ProductContext.Provider>
   );

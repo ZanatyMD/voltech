@@ -190,6 +190,20 @@ const en = {
   user_no_orders_desc: "Looks like you haven't placed any orders.",
   user_start_shopping: 'Start Shopping',
   user_payment_label: 'Payment:',
+  user_download_receipt: 'Download Receipt',
+
+  // Checkout Confirmation
+  checkout_confirm_title: 'Confirm Your Order',
+  checkout_confirm_msg: 'Are you sure you want to place this order?',
+  checkout_confirm_yes: 'Yes, Place Order',
+  checkout_confirm_no: 'No, Go Back',
+  checkout_assembly_title: 'Project Assembly Service',
+  checkout_assembly_msg: 'Would you like us to assemble the entire project for you?',
+  checkout_assembly_fee: 'Assembly Fee:',
+  checkout_assembly_yes: 'Yes, Assemble It',
+  checkout_assembly_no: 'No Thanks',
+  checkout_assembly_label: 'Project Assembly:',
+  cart_download_receipt: 'Download Receipt (PDF)',
 
   // Product Grid
   grid_title: 'PRODUCTS',

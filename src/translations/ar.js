@@ -190,6 +190,20 @@ const ar = {
   user_no_orders_desc: 'يبدو إنك لسه معملتش أي طلبات.',
   user_start_shopping: 'ابدأ التسوق',
   user_payment_label: 'الدفع:',
+  user_download_receipt: 'تحميل الفاتورة',
+
+  // Checkout Confirmation
+  checkout_confirm_title: 'تأكيد الطلب',
+  checkout_confirm_msg: 'هل أنت متأكد إنك عايز تأكد الطلب ده؟',
+  checkout_confirm_yes: 'أيوه، أكد الطلب',
+  checkout_confirm_no: 'لا، رجوع',
+  checkout_assembly_title: 'خدمة تجميع المشروع',
+  checkout_assembly_msg: 'عايز نجمعلك المشروع كله؟',
+  checkout_assembly_fee: 'رسوم التجميع:',
+  checkout_assembly_yes: 'أيوه، جمعوه',
+  checkout_assembly_no: 'لا شكراً',
+  checkout_assembly_label: 'تجميع المشروع:',
+  cart_download_receipt: 'تحميل الفاتورة (PDF)',
 
   // Product Grid
   grid_title: 'المنتجات',

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useProducts } from '../context/ProductContext';
 import { useOrders } from '../context/OrderContext';
 import { useCategories } from '../context/CategoryContext';
 import ProductForm from '../components/admin/ProductForm';
-import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon } from 'lucide-react';
+import OrderEditModal from '../components/admin/OrderEditModal';
+import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, Wrench } from 'lucide-react';
 import Barcode from 'react-barcode';
 import JsBarcode from 'jsbarcode';
 import jsPDF from 'jspdf';
@@ -11,15 +12,21 @@ import autoTable from 'jspdf-autotable';
 import { logoBase64 } from '../assets/logoBase64';
 import { AmiriFont } from '../assets/AmiriFont';
 import { smartSearch } from '../utils/search';
+import { generateInvoicePDF } from '../utils/generateInvoicePDF';
 import './AdminDashboard.css';
 
 function AdminDashboard() {
-  const { products, stats, deleteProduct, updateProduct } = useProducts();
-  const { orders, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, damiettaShippingFee, updateDamiettaShippingFee } = useOrders();
+  const { products, stats, deleteProduct, updateProduct, deductStockForItems, restoreStockForItems } = useProducts();
+  const { 
+    orders, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, 
+    damiettaShippingFee, updateDamiettaShippingFee,
+    projectAssemblyFee, updateProjectAssemblyFee
+  } = useOrders();
   const { categories, addCategory, updateCategory, deleteCategory } = useCategories();
   const [activeTab, setActiveTab] = useState('products');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [editingOrder, setEditingOrder] = useState(null);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [expandedOrders, setExpandedOrders] = useState({});
   const [orderSearch, setOrderSearch] = useState('');
@@ -30,6 +37,15 @@ function AdminDashboard() {
   const [isGeneratingSKUs, setIsGeneratingSKUs] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [adminDamiettaFee, setAdminDamiettaFee] = useState(damiettaShippingFee || 40);
+  const [adminAssemblyFee, setAdminAssemblyFee] = useState(projectAssemblyFee || 0);
+
+  useEffect(() => {
+    if (damiettaShippingFee !== undefined) setAdminDamiettaFee(damiettaShippingFee);
+  }, [damiettaShippingFee]);
+
+  useEffect(() => {
+    if (projectAssemblyFee !== undefined) setAdminAssemblyFee(projectAssemblyFee);
+  }, [projectAssemblyFee]);
 
   const compressBase64Image = (base64Str) => {
     return new Promise((resolve) => {
@@ -158,20 +174,105 @@ function AdminDashboard() {
     setEditCategoryName('');
   };
 
+  const handleStatusChange = async (order, newStatus) => {
+    try {
+      if (newStatus === 'Cancelled') {
+        if (order.stockDeducted !== false && !order.stockRestored) {
+          await restoreStockForItems(order.items);
+        }
+        await updateOrder(order.id, {
+          status: 'Cancelled',
+          stockRestored: true,
+          stockDeducted: false
+        });
+      } else if (order.status === 'Cancelled' && newStatus !== 'Cancelled') {
+        if (order.stockRestored || !order.stockDeducted) {
+          await deductStockForItems(order.items);
+        }
+        await updateOrder(order.id, {
+          status: newStatus,
+          stockDeducted: true,
+          stockRestored: false
+        });
+      } else if (newStatus === 'Delivered' && order.status !== 'Delivered' && order.status !== 'Completed') {
+        if (!order.stockDeducted) {
+          await deductStockForItems(order.items);
+        }
+        await updateOrder(order.id, {
+          status: 'Delivered',
+          stockDeducted: true,
+          stockRestored: false
+        });
+      } else {
+        await updateOrderStatus(order.id, newStatus);
+      }
+    } catch (err) {
+      console.error("Failed to update status:", err);
+      alert("Failed to update order status.");
+    }
+  };
+
   const handleCompleteOrder = async (order) => {
     try {
-      await updateOrderStatus(order.id, 'Delivered');
-      // Auto-reduce stock
-      for (const item of order.items) {
-        const product = products.find(p => p.id === item.id);
-        if (product) {
-          const newStock = Math.max(0, product.stock - item.quantity);
-          await updateProduct(product.id, { stock: newStock });
-        }
+      if (!order.stockDeducted) {
+        await deductStockForItems(order.items);
       }
+      await updateOrder(order.id, {
+        status: 'Delivered',
+        stockDeducted: true,
+        stockRestored: false
+      });
     } catch (error) {
       console.error("Failed to complete order:", error);
       alert("Failed to complete order.");
+    }
+  };
+
+  const handleSaveOrderFromModal = async (originalOrder, updatedData, newItems) => {
+    try {
+      const wasCancelled = originalOrder.status === 'Cancelled';
+      const isNowCancelled = updatedData.status === 'Cancelled';
+
+      if (!wasCancelled && isNowCancelled) {
+        if (originalOrder.stockDeducted !== false && !originalOrder.stockRestored) {
+          await restoreStockForItems(originalOrder.items);
+        }
+        updatedData.stockRestored = true;
+        updatedData.stockDeducted = false;
+      } else if (wasCancelled && !isNowCancelled) {
+        await deductStockForItems(newItems);
+        updatedData.stockDeducted = true;
+        updatedData.stockRestored = false;
+      } else if (!isNowCancelled) {
+        // Compare original items and new items to adjust stock deltas
+        for (const oldItem of (originalOrder.items || [])) {
+          const matchingNew = newItems.find(ni => ni.id === oldItem.id && ni.selectedVariant === oldItem.selectedVariant);
+          if (!matchingNew) {
+            await restoreStockForItems([oldItem]);
+          } else if (matchingNew.quantity < oldItem.quantity) {
+            const diff = oldItem.quantity - matchingNew.quantity;
+            await restoreStockForItems([{ ...oldItem, quantity: diff }]);
+          } else if (matchingNew.quantity > oldItem.quantity) {
+            const diff = matchingNew.quantity - oldItem.quantity;
+            await deductStockForItems([{ ...matchingNew, quantity: diff }]);
+          }
+        }
+        for (const newItem of newItems) {
+          const matchedOld = (originalOrder.items || []).find(oi => oi.id === newItem.id && oi.selectedVariant === newItem.selectedVariant);
+          if (!matchedOld) {
+            await deductStockForItems([newItem]);
+          }
+        }
+        updatedData.stockDeducted = true;
+        updatedData.stockRestored = false;
+      }
+
+      await updateOrder(originalOrder.id, updatedData);
+      setEditingOrder(null);
+      alert("Order updated successfully!");
+    } catch (err) {
+      console.error("Failed to update order:", err);
+      alert("Failed to save order changes.");
     }
   };
 
@@ -665,6 +766,22 @@ function AdminDashboard() {
                         <span className="current">EGP {product.currentPrice.toFixed(2)}</span>
                         {product.originalPrice > product.currentPrice && <span className="original">EGP {product.originalPrice.toFixed(2)}</span>}
                       </div>
+                      {product.variants && product.variants.length > 0 && (
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                          {product.variants.map((v, i) => (
+                            <span key={i} style={{
+                              fontSize: '0.72rem',
+                              padding: '2px 6px',
+                              borderRadius: '6px',
+                              background: 'rgba(255, 255, 255, 0.06)',
+                              color: v.stock > 0 ? 'var(--volt-green)' : '#ff4d4d',
+                              border: '1px solid rgba(255, 255, 255, 0.1)'
+                            }}>
+                              {v.name}: {v.stock !== undefined ? v.stock : 0} in stock
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div className="product-row-barcode">
                       {product.sku ? <Barcode value={product.sku} format="CODE128" height={30} displayValue={true} fontSize={11} width={1.2} /> : <span style={{fontSize:'0.75rem', color:'var(--text-muted)'}}>No Barcode</span>}
@@ -700,6 +817,22 @@ function AdminDashboard() {
                           <span className="current">EGP {product.currentPrice.toFixed(2)}</span>
                           {product.originalPrice > product.currentPrice && <span className="original">EGP {product.originalPrice.toFixed(2)}</span>}
                         </div>
+                        {product.variants && product.variants.length > 0 && (
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                            {product.variants.map((v, i) => (
+                              <span key={i} style={{
+                                fontSize: '0.72rem',
+                                padding: '2px 6px',
+                                borderRadius: '6px',
+                                background: 'rgba(255, 255, 255, 0.06)',
+                                color: v.stock > 0 ? 'var(--volt-green)' : '#ff4d4d',
+                                border: '1px solid rgba(255, 255, 255, 0.1)'
+                              }}>
+                                {v.name}: {v.stock !== undefined ? v.stock : product.stock} in stock
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div className="product-row-barcode">
                         {product.sku ? <Barcode value={product.sku} format="CODE128" height={30} displayValue={true} fontSize={11} width={1.2} /> : <span style={{fontSize:'0.75rem', color:'var(--text-muted)'}}>No Barcode</span>}
@@ -724,71 +857,140 @@ function AdminDashboard() {
         </>
       ) : activeTab === 'orders' ? (
         <>
-        {/* New Damietta Shipping Rate Settings Card */}
-        <div style={{
-          background: 'rgba(20, 22, 32, 0.5)',
-          border: '1px solid rgba(126, 200, 67, 0.3)',
-          borderRadius: '16px',
-          padding: '16px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
-          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              background: 'rgba(126, 200, 67, 0.15)',
-              border: '1px solid rgba(126, 200, 67, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <Truck size={22} color="var(--volt-green)" />
+        {/* Settings Cards (Shipping Rate & Project Assembly Rate) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+          {/* New Damietta Shipping Rate Settings Card */}
+          <div style={{
+            background: 'rgba(20, 22, 32, 0.5)',
+            border: '1px solid rgba(126, 200, 67, 0.3)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '16px',
+            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '12px',
+                background: 'rgba(126, 200, 67, 0.15)',
+                border: '1px solid rgba(126, 200, 67, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                <Truck size={22} color="var(--volt-green)" />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '1.05rem', margin: 0, color: 'var(--text-primary)', fontWeight: '700' }}>
+                  New Damietta Shipping Rate
+                </h3>
+                <p style={{ fontSize: '0.82rem', margin: '2px 0 0', color: 'var(--text-muted)' }}>
+                  Default delivery fee for New Damietta
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 style={{ fontSize: '1.05rem', margin: 0, color: 'var(--text-primary)', fontWeight: '700' }}>
-                New Damietta Shipping Rate
-              </h3>
-              <p style={{ fontSize: '0.82rem', margin: '2px 0 0', color: 'var(--text-muted)' }}>
-                Default delivery fee automatically applied at checkout for New Damietta
-              </p>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <input 
+                  type="number" 
+                  min="0" 
+                  step="1"
+                  value={adminDamiettaFee}
+                  onChange={(e) => setAdminDamiettaFee(e.target.value)}
+                  className="form-input"
+                  style={{ width: '90px', paddingRight: '40px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
+                />
+                <span style={{ position: 'absolute', right: '10px', color: 'var(--volt-green)', fontSize: '0.85rem', fontWeight: 'bold' }}>EGP</span>
+              </div>
+              <button 
+                className="btn btn-primary"
+                onClick={async () => {
+                  const val = parseFloat(adminDamiettaFee);
+                  if (isNaN(val) || val < 0) {
+                    alert("Please enter a valid shipping rate.");
+                    return;
+                  }
+                  await updateDamiettaShippingFee(val);
+                  alert(`New Damietta shipping rate saved to ${val} EGP!`);
+                }}
+                style={{ padding: '8px 14px', fontSize: '0.85rem' }}
+              >
+                Save
+              </button>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input 
-                type="number" 
-                min="0" 
-                step="1"
-                value={adminDamiettaFee}
-                onChange={(e) => setAdminDamiettaFee(e.target.value)}
-                className="form-input"
-                style={{ width: '100px', paddingRight: '40px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
-              />
-              <span style={{ position: 'absolute', right: '10px', color: 'var(--volt-green)', fontSize: '0.85rem', fontWeight: 'bold' }}>EGP</span>
+          {/* Project Assembly Service Fee Settings Card */}
+          <div style={{
+            background: 'rgba(20, 22, 32, 0.5)',
+            border: '1px solid rgba(126, 200, 67, 0.3)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '16px',
+            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '12px',
+                background: 'rgba(126, 200, 67, 0.15)',
+                border: '1px solid rgba(126, 200, 67, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                <Wrench size={22} color="var(--volt-green)" />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '1.05rem', margin: 0, color: 'var(--text-primary)', fontWeight: '700' }}>
+                  Project Assembly Fee
+                </h3>
+                <p style={{ fontSize: '0.82rem', margin: '2px 0 0', color: 'var(--text-muted)' }}>
+                  Fee when customer wants project in one piece
+                </p>
+              </div>
             </div>
-            <button 
-              className="btn btn-primary"
-              onClick={() => {
-                const val = parseFloat(adminDamiettaFee);
-                if (isNaN(val) || val < 0) {
-                  alert("Please enter a valid shipping rate.");
-                  return;
-                }
-                updateDamiettaShippingFee(val);
-                alert(`New Damietta shipping rate saved to ${val} EGP!`);
-              }}
-              style={{ padding: '10px 18px', fontSize: '0.9rem' }}
-            >
-              Save Rate
-            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <input 
+                  type="number" 
+                  min="0" 
+                  step="1"
+                  value={adminAssemblyFee}
+                  onChange={(e) => setAdminAssemblyFee(e.target.value)}
+                  className="form-input"
+                  style={{ width: '90px', paddingRight: '40px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
+                />
+                <span style={{ position: 'absolute', right: '10px', color: 'var(--volt-green)', fontSize: '0.85rem', fontWeight: 'bold' }}>EGP</span>
+              </div>
+              <button 
+                className="btn btn-primary"
+                onClick={async () => {
+                  const val = parseFloat(adminAssemblyFee);
+                  if (isNaN(val) || val < 0) {
+                    alert("Please enter a valid assembly fee.");
+                    return;
+                  }
+                  await updateProjectAssemblyFee(val);
+                  alert(`Project assembly fee saved to ${val} EGP!`);
+                }}
+                style={{ padding: '8px 14px', fontSize: '0.85rem' }}
+              >
+                Save
+              </button>
+            </div>
           </div>
         </div>
 
@@ -883,6 +1085,23 @@ function AdminDashboard() {
                       {order.paymentMethod === 'instapay' && '💳 InstaPay'}
                       {(!order.paymentMethod || order.paymentMethod === 'cash') && '💵 Cash'}
                     </span>
+                    {(order.isProjectAssembly || (order.projectAssemblyFee && order.projectAssemblyFee > 0)) && (
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '3px 10px',
+                        borderRadius: '8px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        background: 'rgba(126, 200, 67, 0.15)',
+                        color: 'var(--volt-green)',
+                        border: '1px solid rgba(126, 200, 67, 0.3)',
+                        marginLeft: '6px'
+                      }}>
+                        <Wrench size={12} /> Project Assembly (+EGP {order.projectAssemblyFee || 0})
+                      </span>
+                    )}
                   </div>
                   {order.shippingPending && (
                     <div style={{ marginTop: '6px' }}>
@@ -954,11 +1173,20 @@ function AdminDashboard() {
                         <span className="order-item-price" style={{ alignSelf: 'flex-start', marginTop: '4px' }}>EGP {(item.price * item.quantity).toFixed(2)}</span>
                       </div>
                     ))}
-                    {order.deliveryFee !== undefined && (
+                    {order.deliveryFee !== undefined && order.deliveryFee > 0 && (
                       <div className="order-item-row" style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
                         <span className="order-item-name">Shipping Fee {order.deliveryZone ? `(${order.deliveryZone})` : ''}</span>
                         <span className="order-item-qty"></span>
                         <span className="order-item-price">EGP {order.deliveryFee.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {(order.isProjectAssembly || (order.projectAssemblyFee && order.projectAssemblyFee > 0)) && (
+                      <div className="order-item-row" style={{ marginTop: '6px', paddingTop: '6px', borderTop: '1px solid var(--border-color)', color: 'var(--volt-green)' }}>
+                        <span className="order-item-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Wrench size={14} /> Project Assembly Service
+                        </span>
+                        <span className="order-item-qty"></span>
+                        <span className="order-item-price">EGP {(parseFloat(order.projectAssemblyFee) || 0).toFixed(2)}</span>
                       </div>
                     )}
                   </div>
@@ -973,11 +1201,7 @@ function AdminDashboard() {
                       value={order.status === 'Completed' ? 'Delivered' : order.status === 'With Delivery Guy' ? 'Shipped' : order.status}
                       onChange={(e) => {
                         const newStatus = e.target.value;
-                        if (newStatus === 'Delivered' && order.status !== 'Delivered' && order.status !== 'Completed') {
-                          handleCompleteOrder(order);
-                        } else {
-                          updateOrderStatus(order.id, newStatus);
-                        }
+                        handleStatusChange(order, newStatus);
                       }}
                     >
                       <option value="Pending">Pending</option>
@@ -989,6 +1213,15 @@ function AdminDashboard() {
                       <option value="Cancelled">Cancelled</option>
                     </select>
                   </div>
+                  <button 
+                    className="order-action-btn edit" 
+                    onClick={() => setEditingOrder(order)} 
+                    title="Edit full order details, items, fees and status"
+                    style={{ backgroundColor: 'rgba(126, 200, 67, 0.15)', color: 'var(--volt-green)', borderColor: 'rgba(126, 200, 67, 0.4)' }}
+                  >
+                    <Edit size={15} />
+                    Edit Order
+                  </button>
                   {order.isDelivery && (
                     <button 
                       className="order-action-btn edit" 
@@ -1002,7 +1235,7 @@ function AdminDashboard() {
                   )}
                   <button 
                     className="order-action-btn pdf" 
-                    onClick={() => generatePDF(order)} 
+                    onClick={() => generateInvoicePDF(order)} 
                     title="Download PDF Invoice"
                   >
                     <Download size={15} />
@@ -1130,6 +1363,16 @@ function AdminDashboard() {
         <ProductForm 
           product={editingProduct} 
           onClose={() => setIsFormOpen(false)} 
+        />
+      )}
+
+      {/* Order Edit Modal */}
+      {editingOrder && (
+        <OrderEditModal 
+          order={editingOrder}
+          products={products}
+          onClose={() => setEditingOrder(null)}
+          onSave={handleSaveOrderFromModal}
         />
       )}
     </div>

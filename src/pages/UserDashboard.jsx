@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useOrders } from '../context/OrderContext';
+import { useProducts } from '../context/ProductContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { Package, Clock, Truck, CheckCircle, XCircle, ShoppingBag } from 'lucide-react';
+import { Package, Clock, Truck, CheckCircle, XCircle, ShoppingBag, Download, Wrench } from 'lucide-react';
+import { generateInvoicePDF } from '../utils/generateInvoicePDF';
 import './UserDashboard.css';
 
 export default function UserDashboard() {
   const { user } = useAuth();
   const { orders, updateOrderStatus, updateOrder } = useOrders();
+  const { restoreStockForItems } = useProducts();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
@@ -31,10 +34,18 @@ export default function UserDashboard() {
 
   const submitCancel = async () => {
     if (!cancellingOrderId) return;
-    await updateOrder(cancellingOrderId, { 
-      status: 'Cancelled', 
-      cancelReason: cancelReason.trim() || 'No reason provided' 
-    });
+    const orderToCancel = orders.find(o => o.id === cancellingOrderId);
+    if (orderToCancel) {
+      if (orderToCancel.stockDeducted !== false && !orderToCancel.stockRestored) {
+        await restoreStockForItems(orderToCancel.items);
+      }
+      await updateOrder(cancellingOrderId, { 
+        status: 'Cancelled', 
+        cancelReason: cancelReason.trim() || 'No reason provided',
+        stockRestored: true,
+        stockDeducted: false
+      });
+    }
     setCancellingOrderId(null);
   };
 
@@ -95,6 +106,23 @@ export default function UserDashboard() {
                   }}>
                     {t.user_payment_label} {order.paymentMethod === 'vodafone_cash' ? `📱 ${t.cart_vodafone_cash}` : order.paymentMethod === 'instapay' ? `💳 ${t.cart_instapay}` : `💵 ${t.cart_cash}`}
                   </span>
+                  {(order.isProjectAssembly || (order.projectAssemblyFee && order.projectAssemblyFee > 0)) && (
+                    <span style={{
+                      fontSize: '0.72rem',
+                      padding: '2px 8px',
+                      borderRadius: '6px',
+                      background: 'rgba(126, 200, 67, 0.12)',
+                      color: 'var(--volt-green)',
+                      border: '1px solid rgba(126, 200, 67, 0.3)',
+                      marginTop: '4px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      width: 'fit-content'
+                    }}>
+                      <Wrench size={12} /> {t.checkout_assembly_title || 'Project Assembly Included'} (+{t.egp} {order.projectAssemblyFee || 0})
+                    </span>
+                  )}
                 </div>
                 <div className="order-total-price">
                   {t.egp} {order.total.toFixed(2)}
@@ -155,7 +183,26 @@ export default function UserDashboard() {
                 ))}
               </div>
 
-              <div className="user-order-actions">
+              <div className="user-order-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button 
+                  className="btn btn-secondary btn-download-receipt"
+                  onClick={() => generateInvoicePDF(order)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 16px',
+                    fontSize: '0.85rem',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(126, 200, 67, 0.3)',
+                    background: 'rgba(126, 200, 67, 0.1)',
+                    color: 'var(--volt-green)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Download size={15} />
+                  {t.user_download_receipt || 'Download Receipt'}
+                </button>
                 <button 
                   className="btn-cancel"
                   onClick={() => handleCancelClick(order.id)}
