@@ -821,7 +821,23 @@ function AdminDashboard() {
                         <span className="current" title="Store Selling Price">
                           {isAr ? 'سعر البيع: ' : 'Store: EGP '}{product.currentPrice.toFixed(2)}{isAr ? ' ج.م' : ''}
                         </span>
-                        {product.realPrice !== undefined && Number(product.realPrice) > 0 && (
+                        {product.costBatches && product.costBatches.length > 0 ? (
+                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                            {product.costBatches.map((batch, bi) => (
+                              <span key={bi} style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                background: 'rgba(234, 179, 8, 0.15)',
+                                color: '#fef08a',
+                                border: '1px solid rgba(234, 179, 8, 0.3)'
+                              }} title={isAr ? `دفعة ${bi + 1}` : `Batch ${bi + 1}`}>
+                                {batch.qty}× {batch.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+                              </span>
+                            ))}
+                          </div>
+                        ) : product.realPrice !== undefined && Number(product.realPrice) > 0 && (
                           <span style={{
                             fontSize: '0.75rem',
                             fontWeight: 700,
@@ -900,7 +916,23 @@ function AdminDashboard() {
                           <span className="current" title="Store Selling Price">
                             {isAr ? 'سعر البيع: ' : 'Store: EGP '}{product.currentPrice.toFixed(2)}{isAr ? ' ج.م' : ''}
                           </span>
-                          {product.realPrice !== undefined && Number(product.realPrice) > 0 && (
+                          {product.costBatches && product.costBatches.length > 0 ? (
+                            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                              {product.costBatches.map((batch, bi) => (
+                                <span key={bi} style={{
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  padding: '2px 6px',
+                                  borderRadius: '4px',
+                                  background: 'rgba(234, 179, 8, 0.15)',
+                                  color: '#fef08a',
+                                  border: '1px solid rgba(234, 179, 8, 0.3)'
+                                }} title={isAr ? `دفعة ${bi + 1}` : `Batch ${bi + 1}`}>
+                                  {batch.qty}× {batch.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+                                </span>
+                              ))}
+                            </div>
+                          ) : product.realPrice !== undefined && Number(product.realPrice) > 0 && (
                             <span style={{
                               fontSize: '0.75rem',
                               fontWeight: 700,

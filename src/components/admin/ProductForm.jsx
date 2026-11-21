@@ -218,22 +218,30 @@ function ProductForm({ product, onClose }) {
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    // Calculate weighted average real price if new stock was added
     let finalStock = parseInt(formData.stock, 10) || 0;
     let finalRealPrice = parseFloat(formData.realPrice) || 0;
 
-    if (product && newStockQty && parseInt(newStockQty, 10) > 0) {
-      const addQty = parseInt(newStockQty, 10);
-      const addCost = parseFloat(newStockCost) || 0;
-      const existingStock = parseInt(formData.stock, 10) || 0;
-      const existingCost = parseFloat(formData.realPrice) || 0;
+    // Build cost batches array
+    let costBatches = [];
 
-      // Weighted average cost: (old_stock * old_cost + new_stock * new_cost) / total_stock
-      const totalStock = existingStock + addQty;
-      if (totalStock > 0) {
-        finalRealPrice = ((existingStock * existingCost) + (addQty * addCost)) / totalStock;
+    if (product) {
+      // Start with existing batches or create one from current realPrice/stock
+      costBatches = product.costBatches && product.costBatches.length > 0
+        ? [...product.costBatches]
+        : (finalStock > 0 && finalRealPrice > 0 ? [{ qty: finalStock, cost: finalRealPrice }] : []);
+
+      // If new stock is being added, append a new batch (don't average)
+      if (newStockQty && parseInt(newStockQty, 10) > 0) {
+        const addQty = parseInt(newStockQty, 10);
+        const addCost = parseFloat(newStockCost) || 0;
+        costBatches.push({ qty: addQty, cost: addCost });
+        finalStock = finalStock + addQty;
       }
-      finalStock = totalStock;
+    } else {
+      // New product — single batch from the realPrice field
+      if (finalStock > 0 && finalRealPrice > 0) {
+        costBatches = [{ qty: finalStock, cost: finalRealPrice }];
+      }
     }
     
     const formattedVariants = (formData.variants || [])
@@ -251,6 +259,7 @@ function ProductForm({ product, onClose }) {
       currentPrice: parseFloat(formData.currentPrice),
       realPrice: Math.round(finalRealPrice * 100) / 100,
       stock: finalStock,
+      costBatches: costBatches,
       variants: formattedVariants,
       requiresSpecification: Boolean(formData.requiresSpecification)
     };
@@ -377,8 +386,8 @@ function ProductForm({ product, onClose }) {
               </div>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: '1.4' }}>
                 {isAr 
-                  ? 'أدخل كمية المخزون الجديد وتكلفته الحقيقية، وسيتم حساب متوسط التكلفة المرجح تلقائياً (المخزون القديم × تكلفته + المخزون الجديد × تكلفته) ÷ إجمالي المخزون'
-                  : 'Enter new stock qty and its real cost. The system will calculate a weighted average cost: (old_stock × old_cost + new_stock × new_cost) ÷ total_stock'}
+                  ? 'أدخل كمية المخزون الجديد وتكلفته الحقيقية. كل دفعة مخزون تحتفظ بتكلفتها الخاصة بشكل منفصل.'
+                  : 'Enter new stock qty and its real cost. Each stock batch keeps its own cost separately.'}
               </p>
               <div className="form-row" style={{ gap: '12px' }}>
                 <div className="form-group flex-1">
@@ -417,7 +426,7 @@ function ProductForm({ product, onClose }) {
                   </div>
                 )}
               </div>
-              {/* Live Preview of weighted average calculation */}
+              {/* Live Preview of cost batches */}
               {showNewStockCost && newStockCost && parseFloat(newStockCost) > 0 && (
                 <div style={{
                   marginTop: '12px',
@@ -428,26 +437,31 @@ function ProductForm({ product, onClose }) {
                   fontSize: '0.85rem'
                 }}>
                   {(() => {
-                    const oldStock = parseInt(formData.stock, 10) || 0;
-                    const oldCost = parseFloat(formData.realPrice) || 0;
+                    const existingBatches = product.costBatches && product.costBatches.length > 0
+                      ? product.costBatches
+                      : (parseInt(formData.stock, 10) > 0 && parseFloat(formData.realPrice) > 0
+                          ? [{ qty: parseInt(formData.stock, 10), cost: parseFloat(formData.realPrice) }]
+                          : []);
                     const addQty = parseInt(newStockQty, 10) || 0;
                     const addCost = parseFloat(newStockCost) || 0;
-                    const totalStock = oldStock + addQty;
-                    const avgCost = totalStock > 0 ? ((oldStock * oldCost) + (addQty * addCost)) / totalStock : 0;
+                    const totalExisting = existingBatches.reduce((s, b) => s + b.qty, 0);
+                    const totalStock = totalExisting + addQty;
                     return (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                          <span>{isAr ? `المخزون الحالي: ${oldStock} قطعة × ${oldCost.toFixed(2)} ج.م` : `Current: ${oldStock} units × EGP ${oldCost.toFixed(2)}`}</span>
-                        </div>
+                        {existingBatches.map((b, i) => (
+                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                            <span>{isAr ? `دفعة ${i + 1}: ${b.qty} قطعة × ${b.cost.toFixed(2)} ج.م` : `Batch ${i + 1}: ${b.qty} units × EGP ${b.cost.toFixed(2)}`}</span>
+                          </div>
+                        ))}
                         <div style={{ display: 'flex', justifyContent: 'space-between', color: '#38bdf8' }}>
-                          <span>{isAr ? `+ مخزون جديد: ${addQty} قطعة × ${addCost.toFixed(2)} ج.م` : `+ New: ${addQty} units × EGP ${addCost.toFixed(2)}`}</span>
+                          <span>{isAr ? `+ دفعة جديدة: ${addQty} قطعة × ${addCost.toFixed(2)} ج.م` : `+ New Batch: ${addQty} units × EGP ${addCost.toFixed(2)}`}</span>
                         </div>
                         <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ color: '#ffffff', fontWeight: 700 }}>
                             {isAr ? `= المخزون الكلي: ${totalStock} قطعة` : `= Total Stock: ${totalStock} units`}
                           </span>
-                          <span style={{ color: 'var(--volt-green)', fontWeight: 800, fontSize: '0.95rem' }}>
-                            {isAr ? `متوسط التكلفة: ${avgCost.toFixed(2)} ج.م` : `Avg Cost: EGP ${avgCost.toFixed(2)}`}
+                          <span style={{ color: 'var(--volt-green)', fontWeight: 800, fontSize: '0.9rem' }}>
+                            {isAr ? `${existingBatches.length + 1} دفعات تكلفة` : `${existingBatches.length + 1} cost batches`}
                           </span>
                         </div>
                       </div>

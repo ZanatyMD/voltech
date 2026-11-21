@@ -282,6 +282,13 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           return (parseFloat(mv.realPrice) || 0) * qty;
         }
       }
+      // Use cost batches if available — calculate weighted average from all batches
+      if (matchedProd.costBatches && matchedProd.costBatches.length > 0) {
+        const totalBatchQty = matchedProd.costBatches.reduce((s, b) => s + (b.qty || 0), 0);
+        const totalBatchCost = matchedProd.costBatches.reduce((s, b) => s + ((b.qty || 0) * (b.cost || 0)), 0);
+        const avgCost = totalBatchQty > 0 ? totalBatchCost / totalBatchQty : 0;
+        return avgCost * qty;
+      }
       if (matchedProd.realPrice !== undefined && matchedProd.realPrice !== '') {
         return (parseFloat(matchedProd.realPrice) || 0) * qty;
       }
