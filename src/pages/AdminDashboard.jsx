@@ -4,7 +4,7 @@ import { useOrders } from '../context/OrderContext';
 import { useCategories } from '../context/CategoryContext';
 import ProductForm from '../components/admin/ProductForm';
 import OrderEditModal from '../components/admin/OrderEditModal';
-import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText, TrendingUp } from 'lucide-react';
+import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText, TrendingUp, Users } from 'lucide-react';
 import Barcode from 'react-barcode';
 import JsBarcode from 'jsbarcode';
 import jsPDF from 'jspdf';
@@ -15,6 +15,8 @@ import { smartSearch } from '../utils/search';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import IncomeTab from '../components/admin/IncomeTab';
 import { useLanguage } from '../context/LanguageContext';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
 import './AdminDashboard.css';
 
 function AdminDashboard() {
@@ -45,6 +47,52 @@ function AdminDashboard() {
   const [projectStatusFilter, setProjectStatusFilter] = useState('all');
   const [pricingInputs, setPricingInputs] = useState({});
   const [costInputs, setCostInputs] = useState({});
+  const [partnerSelections, setPartnerSelections] = useState({});
+  const [partnersList, setPartnersList] = useState([]);
+
+  useEffect(() => {
+    try {
+      const unsub = onSnapshot(doc(db, 'settings', 'partners'), (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (Array.isArray(data.partnersList) && data.partnersList.length > 0) {
+            setPartnersList(data.partnersList);
+          }
+        }
+      }, (err) => {
+        console.error("Error subscribing to partners:", err);
+      });
+      return () => unsub();
+    } catch (e) {
+      console.error("Failed to setup partners listener", e);
+    }
+  }, []);
+
+  const effectivePartners = partnersList.length > 0 ? partnersList : [
+    { id: 'partner_1', name: isAr ? 'الشريك 1' : 'Partner 1' },
+    { id: 'partner_2', name: isAr ? 'الشريك 2' : 'Partner 2' }
+  ];
+
+  const handleTogglePartner = async (projectId, partnerId, currentAssigned = []) => {
+    const existing = partnerSelections[projectId] !== undefined 
+      ? partnerSelections[projectId] 
+      : (currentAssigned || []);
+    
+    let updated;
+    if (existing.includes(partnerId)) {
+      updated = existing.filter(id => id !== partnerId);
+    } else {
+      updated = [...existing, partnerId];
+    }
+    
+    setPartnerSelections(prev => ({ ...prev, [projectId]: updated }));
+
+    try {
+      await updateProjectOrder(projectId, { assignedPartnerIds: updated });
+    } catch (err) {
+      console.error("Failed to update assigned partners:", err);
+    }
+  };
 
   useEffect(() => {
     if (damiettaShippingFee !== undefined) setAdminDamiettaFee(damiettaShippingFee);
@@ -1581,6 +1629,9 @@ function AdminDashboard() {
                             onClick={async () => {
                               const priceVal = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
                               const costVal = parseFloat(costInputs[project.id] !== undefined ? costInputs[project.id] : project.projectCost) || 0;
+                              const currentAssigned = partnerSelections[project.id] !== undefined 
+                                ? partnerSelections[project.id] 
+                                : (project.assignedPartnerIds || []);
                               if (isNaN(priceVal) || priceVal <= 0) {
                                 alert(isAr ? "من فضلك أدخل سعر صحيح." : "Please enter a valid price in EGP.");
                                 return;
@@ -1588,6 +1639,7 @@ function AdminDashboard() {
                               await updateProjectOrder(project.id, { 
                                 price: priceVal,
                                 projectCost: costVal,
+                                assignedPartnerIds: currentAssigned,
                                 pricePending: false, 
                                 status: project.status === 'Under Review' ? 'Priced' : project.status 
                               });
@@ -1612,6 +1664,69 @@ function AdminDashboard() {
                         )}
                       </div>
 
+                      {/* Partner Assignment Selector */}
+                      <div style={{
+                        marginTop: '10px',
+                        marginBottom: '14px',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        background: 'rgba(0, 0, 0, 0.25)',
+                        border: '1px solid rgba(251, 146, 60, 0.2)'
+                      }}>
+                        {(() => {
+                          const assignedIds = partnerSelections[project.id] !== undefined 
+                            ? partnerSelections[project.id] 
+                            : (project.assignedPartnerIds || []);
+                          const assignedList = effectivePartners.filter(p => assignedIds.includes(p.id));
+                          return (
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                                <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fb923c', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+                                  <Users size={15} />
+                                  {isAr ? 'من الشريك الذي عمل على هذا المشروع؟' : 'Who worked on this project?'}
+                                </label>
+                                <span style={{ fontSize: '0.75rem', color: assignedList.length > 1 ? 'var(--volt-green)' : 'var(--text-muted)' }}>
+                                  {assignedList.length === 0 
+                                    ? (isAr ? 'لم يتم تحديد شريك (اختر شريك أو أكثر)' : 'No partner selected (click to assign)')
+                                    : assignedList.length === 1 
+                                      ? (isAr ? `الشريك المستحق: ${assignedList[0].name} (يأخذ 50% كاملة)` : `Assigned: ${assignedList[0].name} (takes full 50%)`)
+                                      : (isAr ? `يتم تقسيم الـ 50% بالتساوي بين (${assignedList.length}) شركاء (${(50 / assignedList.length).toFixed(1)}% لكل منهم)` : `Split 50% equally between (${assignedList.length}) partners (${(50 / assignedList.length).toFixed(1)}% each)`)}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                {effectivePartners.map(pt => {
+                                  const isSelected = assignedIds.includes(pt.id);
+                                  return (
+                                    <button
+                                      key={pt.id}
+                                      type="button"
+                                      onClick={() => handleTogglePartner(project.id, pt.id, project.assignedPartnerIds)}
+                                      style={{
+                                        padding: '5px 12px',
+                                        borderRadius: '20px',
+                                        fontSize: '0.8rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        border: isSelected ? '1px solid #fb923c' : '1px solid rgba(255, 255, 255, 0.15)',
+                                        background: isSelected ? 'rgba(251, 146, 60, 0.25)' : 'rgba(255, 255, 255, 0.05)',
+                                        color: isSelected ? '#fed7aa' : 'var(--text-secondary)',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        transition: 'all 0.15s ease'
+                                      }}
+                                    >
+                                      {isSelected ? <Check size={13} color="#fb923c" /> : <Plus size={13} />}
+                                      {pt.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+
                       {/* Profit Breakdown — only show when both price and cost exist */}
                       {(() => {
                         const totalPrice = parseFloat(project.price) || 0;
@@ -1619,37 +1734,72 @@ function AdminDashboard() {
                         if (totalPrice > 0 && compCost > 0) {
                           const extraProfit = totalPrice - compCost;
                           const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-                          const partnerShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+                          const partnerShareTotal = extraProfit > 0 ? extraProfit * 0.5 : 0;
+
+                          const activePartnerIds = partnerSelections[project.id] !== undefined 
+                            ? partnerSelections[project.id] 
+                            : (project.assignedPartnerIds || []);
+                          const assignedList = effectivePartners.filter(p => activePartnerIds.includes(p.id));
+                          const perPartnerShare = assignedList.length > 0 ? partnerShareTotal / assignedList.length : partnerShareTotal;
+
                           return (
-                            <div style={{
-                              display: 'grid',
-                              gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                              gap: '10px',
-                              padding: '12px',
-                              borderRadius: '10px',
-                              background: 'rgba(0, 0, 0, 0.3)',
-                              border: '1px solid rgba(255, 255, 255, 0.06)',
-                              marginBottom: '14px'
-                            }}>
-                              <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'السعر الكلي' : 'Total Price'}</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#c084fc' }}>{totalPrice.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                            <div style={{ marginBottom: '14px' }}>
+                              <div style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                                gap: '10px',
+                                padding: '12px',
+                                borderRadius: '10px',
+                                background: 'rgba(0, 0, 0, 0.3)',
+                                border: '1px solid rgba(255, 255, 255, 0.06)'
+                              }}>
+                                <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'السعر الكلي' : 'Total Price'}</div>
+                                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#c084fc' }}>{totalPrice.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                                </div>
+                                <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</div>
+                                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#facc15' }}>{compCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                                </div>
+                                <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'الربح الإضافي' : 'Extra Profit'}</div>
+                                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: extraProfit > 0 ? 'var(--volt-green)' : '#ff4d4d' }}>{extraProfit.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                                </div>
+                                <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</div>
+                                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#38bdf8' }}>{storeShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                                </div>
+                                <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة الشركاء (50%)' : 'Partners Share (50%)'}</div>
+                                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fb923c' }}>{partnerShareTotal.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                                </div>
                               </div>
-                              <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#facc15' }}>{compCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
-                              </div>
-                              <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'الربح الإضافي' : 'Extra Profit'}</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: extraProfit > 0 ? 'var(--volt-green)' : '#ff4d4d' }}>{extraProfit.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
-                              </div>
-                              <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#38bdf8' }}>{storeShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
-                              </div>
-                              <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة الشريك (50%)' : 'Partner Share (50%)'}</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fb923c' }}>{partnerShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+
+                              {/* Per-partner split details badge */}
+                              <div style={{ 
+                                marginTop: '6px', 
+                                padding: '6px 12px', 
+                                borderRadius: '8px', 
+                                background: 'rgba(251, 146, 60, 0.1)', 
+                                border: '1px solid rgba(251, 146, 60, 0.25)', 
+                                fontSize: '0.8rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '6px'
+                              }}>
+                                <span style={{ color: '#fed7aa', fontWeight: 600 }}>
+                                  {assignedList.length === 0 ? (
+                                    isAr ? '⚠️ لم يتم اختيار شريك للعمل على المشروع بعد.' : '⚠️ No partner chosen yet.'
+                                  ) : assignedList.length === 1 ? (
+                                    isAr ? `نصيب ${assignedList[0].name}: ${partnerShareTotal.toFixed(2)} ج.م (النسبة كاملة)` : `${assignedList[0].name}'s share: ${partnerShareTotal.toFixed(2)} EGP`
+                                  ) : (
+                                    isAr 
+                                      ? `التقسيم بالتساوي (${assignedList.length} شركاء): ${assignedList.map(p => `${p.name}: ${perPartnerShare.toFixed(2)} ج.م`).join('  •  ')}`
+                                      : `Split equally (${assignedList.length} partners): ${assignedList.map(p => `${p.name}: ${perPartnerShare.toFixed(2)} EGP`).join('  •  ')}`
+                                  )}
+                                </span>
                               </div>
                             </div>
                           );

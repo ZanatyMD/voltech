@@ -344,11 +344,17 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
     const extraProfit = rev - cost;
     const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-    const partnerShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+    const partnerShareTotal = extraProfit > 0 ? extraProfit * 0.5 : 0;
+
+    const assignedIds = Array.isArray(proj.assignedPartnerIds) ? proj.assignedPartnerIds : [];
+    const assignedPartners = partners.filter(p => assignedIds.includes(p.id));
+    const splitCount = assignedPartners.length;
+    const perPartnerShare = splitCount > 0 ? partnerShareTotal / splitCount : partnerShareTotal;
+
     projectsRevenue += rev;
     projectsCost += cost;
     projectsStoreShare += storeShare;
-    projectsPartnerShare += partnerShare;
+    projectsPartnerShare += partnerShareTotal;
     return {
       id: proj.id,
       projectNumber: proj.projectNumber || proj.id.slice(-6).toUpperCase(),
@@ -358,7 +364,10 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       cost,
       extraProfit,
       storeShare,
-      partnerShare,
+      partnerShare: partnerShareTotal,
+      assignedPartners,
+      splitCount,
+      perPartnerShare,
       profit: rev - cost,
       status: proj.status
     };
@@ -457,7 +466,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
         const extraProfit = rev - cost;
         const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-        const partnerShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+        const partnerShareTotal = extraProfit > 0 ? extraProfit * 0.5 : 0;
+
+        const assignedIds = Array.isArray(proj.assignedPartnerIds) ? proj.assignedPartnerIds : [];
+        const assignedPartners = partners.filter(p => assignedIds.includes(p.id));
+        const splitCount = assignedPartners.length;
+        const perPartnerShare = splitCount > 0 ? partnerShareTotal / splitCount : partnerShareTotal;
+        const partnerShareText = assignedPartners.length > 0
+          ? assignedPartners.map(p => `${p.name}: ${perPartnerShare.toFixed(2)}`).join(' + ')
+          : `${partnerShareTotal.toFixed(2)} (${isAr ? 'غير محدد' : 'Unassigned'})`;
+
         projRev += rev;
         projCost += cost;
         return {
@@ -467,7 +485,8 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           revenue: rev,
           cost,
           storeShare,
-          partnerShare,
+          partnerShare: partnerShareTotal,
+          partnerShareText,
           profit: rev - cost,
           status: proj.status
         };
@@ -589,7 +608,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         md.projRows.forEach(p => {
           allProjRows.push([
             `${md.label} ${selectedYear}`, p.code, p.name, p.customer,
-            p.revenue, p.cost, p.storeShare, p.partnerShare, p.status
+            p.revenue, p.cost, p.storeShare, p.partnerShareText, p.status
           ]);
         });
         const mdExtraProfit = md.projRev - md.projCost;
@@ -891,7 +910,15 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
               .reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
 
             const initialCap = parseFloat(partner.initialCapital) || 0;
-            const totalEarnedAndReimbursed = partnerNetProfit + partnerPaidThisMonth;
+            // Projects earnings for this partner (from assigned custom projects)
+            const partnerProjectEarnings = projectsDetails.reduce((sum, pr) => {
+              if (pr.assignedPartners && pr.assignedPartners.some(p => p.id === partner.id)) {
+                return sum + pr.perPartnerShare;
+              }
+              return sum;
+            }, 0);
+
+            const totalEarnedAndReimbursed = partnerNetProfit + partnerPaidThisMonth + partnerProjectEarnings;
 
             return (
               <div key={partner.id} className="partner-card">
@@ -919,6 +946,12 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     <span className="metric-label">{isAr ? 'ما دفعه في مصاريف هذا الشهر:' : 'Paid for Expenses This Month:'}</span>
                     <span className="metric-val" style={{ color: '#38bdf8' }}>{partnerPaidThisMonth.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
+                  {partnerProjectEarnings > 0 && (
+                    <div className="partner-metric-row">
+                      <span className="metric-label" style={{ color: '#fb923c' }}>{isAr ? 'أرباح تنفيذ المشاريع الخاصة:' : 'Custom Projects Earnings:'}</span>
+                      <span className="metric-val" style={{ color: '#fb923c', fontWeight: 800 }}>+{partnerProjectEarnings.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className={`partner-profit-box ${partnerNetProfit < 0 ? 'negative' : ''}`}>
@@ -947,7 +980,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                   fontSize: '0.85rem'
                 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>
-                    {isAr ? 'إجمالي المستحقات (الربح + المصاريف):' : 'Total Payout (Profit + Expenses):'}
+                    {isAr ? 'إجمالي المستحقات (الربح + المصاريف + المشاريع):' : 'Total Payout (Profit + Expenses + Projects):'}
                   </span>
                   <strong style={{ color: 'var(--volt-green)', fontSize: '0.95rem' }}>
                     {totalEarnedAndReimbursed.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
@@ -1067,7 +1100,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                   <th>{isAr ? 'السعر الكلي' : 'Total Price'}</th>
                   <th>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</th>
                   <th>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</th>
-                  <th>{isAr ? 'حصة الشريك (50%)' : 'Partner Share (50%)'}</th>
+                  <th>{isAr ? 'حصة الشركاء (50%) والمستفيدين' : 'Partner Share (50%) & Assignees'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1081,7 +1114,34 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     <td style={{ fontWeight: 700, color: 'var(--volt-green)' }}>{pr.revenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td style={{ color: '#facc15' }}>{pr.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td style={{ color: '#38bdf8', fontWeight: 700 }}>{pr.storeShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
-                    <td style={{ color: '#fb923c', fontWeight: 700 }}>{pr.partnerShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                    <td>
+                      <div style={{ color: '#fb923c', fontWeight: 800 }}>
+                        {pr.partnerShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+                      </div>
+                      {pr.assignedPartners && pr.assignedPartners.length > 0 ? (
+                        <div style={{ fontSize: '0.75rem', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          {pr.assignedPartners.map(ap => (
+                            <span key={ap.id} style={{ 
+                              background: 'rgba(251, 146, 60, 0.15)', 
+                              color: '#fed7aa', 
+                              padding: '2px 6px', 
+                              borderRadius: '4px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '6px'
+                            }}>
+                              <span>{ap.name}:</span>
+                              <strong>{pr.perPartnerShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontStyle: 'italic', marginTop: '2px' }}>
+                          {isAr ? '(لم يُحدد الشريك بعد)' : '(Unassigned)'}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
                 {/* Totals row */}
