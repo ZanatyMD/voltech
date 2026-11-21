@@ -44,6 +44,7 @@ function AdminDashboard() {
   const [projectSearch, setProjectSearch] = useState('');
   const [projectStatusFilter, setProjectStatusFilter] = useState('all');
   const [pricingInputs, setPricingInputs] = useState({});
+  const [costInputs, setCostInputs] = useState({});
 
   useEffect(() => {
     if (damiettaShippingFee !== undefined) setAdminDamiettaFee(damiettaShippingFee);
@@ -1522,70 +1523,142 @@ function AdminDashboard() {
 
                     {/* Pricing & Admin Actions Box */}
                     <div style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '16px',
                       padding: '16px',
                       borderRadius: '12px',
                       background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.05) 100%)',
                       border: '1px solid rgba(168, 85, 247, 0.25)'
                     }}>
-                      {/* Price Setting */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c084fc', textTransform: 'uppercase' }}>
-                            {isPriced ? 'Project Quotation / Price' : 'Set Project Price'}
+                      {/* Price + Cost Row */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginBottom: '14px' }}>
+                        {/* Total Price */}
+                        <div style={{ flex: '1 1 180px' }}>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c084fc', textTransform: 'uppercase', marginBottom: '4px' }}>
+                            {isAr ? (isPriced ? 'السعر الكلي للمشروع' : 'تحديد سعر المشروع') : (isPriced ? 'Total Project Price' : 'Set Project Price')}
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                               <input 
                                 type="number"
                                 min="0"
                                 step="1"
-                                placeholder={isPriced ? String(project.price) : "Enter price"}
+                                placeholder={isPriced ? String(project.price) : (isAr ? "أدخل السعر" : "Enter price")}
                                 value={pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : (project.price || '')}
                                 onChange={(e) => setPricingInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
                                 className="form-input"
                                 style={{ width: '130px', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
                               />
-                              <span style={{ position: 'absolute', right: '10px', color: '#a855f7', fontSize: '0.85rem', fontWeight: 'bold' }}>EGP</span>
+                              <span style={{ position: 'absolute', right: '10px', color: '#a855f7', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
                             </div>
-
-                            <button
-                              className="btn btn-primary"
-                              onClick={async () => {
-                                const val = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
-                                if (isNaN(val) || val <= 0) {
-                                  alert("Please enter a valid price in EGP.");
-                                  return;
-                                }
-                                await updateProjectOrder(project.id, { 
-                                  price: val, 
-                                  pricePending: false, 
-                                  status: project.status === 'Under Review' ? 'Priced' : project.status 
-                                });
-                                alert(`Project "${project.projectName}" priced at ${val} EGP!`);
-                              }}
-                              style={{ padding: '8px 16px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7' }}
-                            >
-                              <DollarSign size={15} />
-                              Save Price
-                            </button>
                           </div>
                         </div>
 
+                        {/* Project Component Cost (admin only) */}
+                        <div style={{ flex: '1 1 180px' }}>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#facc15', textTransform: 'uppercase', marginBottom: '4px' }}>
+                            {isAr ? 'تكلفة المكونات' : 'Components Cost'}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                              <input 
+                                type="number"
+                                min="0"
+                                step="1"
+                                placeholder={project.projectCost ? String(project.projectCost) : (isAr ? "تكلفة المكونات" : "Cost")}
+                                value={costInputs[project.id] !== undefined ? costInputs[project.id] : (project.projectCost || '')}
+                                onChange={(e) => setCostInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                                className="form-input"
+                                style={{ width: '130px', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center', borderColor: 'rgba(234, 179, 8, 0.4)' }}
+                              />
+                              <span style={{ position: 'absolute', right: '10px', color: '#facc15', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Save Button */}
+                        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                          <button
+                            className="btn btn-primary"
+                            onClick={async () => {
+                              const priceVal = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
+                              const costVal = parseFloat(costInputs[project.id] !== undefined ? costInputs[project.id] : project.projectCost) || 0;
+                              if (isNaN(priceVal) || priceVal <= 0) {
+                                alert(isAr ? "من فضلك أدخل سعر صحيح." : "Please enter a valid price in EGP.");
+                                return;
+                              }
+                              await updateProjectOrder(project.id, { 
+                                price: priceVal,
+                                projectCost: costVal,
+                                pricePending: false, 
+                                status: project.status === 'Under Review' ? 'Priced' : project.status 
+                              });
+                              alert(isAr 
+                                ? `تم تسعير مشروع "${project.projectName}" بـ ${priceVal} ج.م!` 
+                                : `Project "${project.projectName}" priced at ${priceVal} EGP!`);
+                            }}
+                            style={{ padding: '8px 16px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7' }}
+                          >
+                            <DollarSign size={15} />
+                            {isAr ? 'حفظ' : 'Save Price'}
+                          </button>
+                        </div>
+
                         {!isPriced && (
-                          <span style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fef08a', padding: '4px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
-                            <Clock size={12} style={{ display: 'inline', marginInlineEnd: '4px' }} />
-                            Awaiting Pricing
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                            <span style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fef08a', padding: '4px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
+                              <Clock size={12} style={{ display: 'inline', marginInlineEnd: '4px' }} />
+                              {isAr ? 'بانتظار التسعير' : 'Awaiting Pricing'}
+                            </span>
+                          </div>
                         )}
                       </div>
 
+                      {/* Profit Breakdown — only show when both price and cost exist */}
+                      {(() => {
+                        const totalPrice = parseFloat(project.price) || 0;
+                        const compCost = parseFloat(project.projectCost) || 0;
+                        if (totalPrice > 0 && compCost > 0) {
+                          const extraProfit = totalPrice - compCost;
+                          const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+                          const partnerShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+                          return (
+                            <div style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                              gap: '10px',
+                              padding: '12px',
+                              borderRadius: '10px',
+                              background: 'rgba(0, 0, 0, 0.3)',
+                              border: '1px solid rgba(255, 255, 255, 0.06)',
+                              marginBottom: '14px'
+                            }}>
+                              <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'السعر الكلي' : 'Total Price'}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#c084fc' }}>{totalPrice.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                              </div>
+                              <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#facc15' }}>{compCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                              </div>
+                              <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'الربح الإضافي' : 'Extra Profit'}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: extraProfit > 0 ? 'var(--volt-green)' : '#ff4d4d' }}>{extraProfit.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                              </div>
+                              <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#38bdf8' }}>{storeShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                              </div>
+                              <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة الشريك (50%)' : 'Partner Share (50%)'}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fb923c' }}>{partnerShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return null;
+                      })()}
+
                       {/* PDF Receipt & Delete */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <button
                           className="btn btn-secondary"
                           onClick={() => generateProjectInvoicePDF(project)}

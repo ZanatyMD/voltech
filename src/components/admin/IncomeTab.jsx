@@ -336,12 +336,19 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Calculations for Project Orders
   let projectsRevenue = 0;
   let projectsCost = 0;
+  let projectsStoreShare = 0;
+  let projectsPartnerShare = 0;
 
   const projectsDetails = monthProjects.map(proj => {
     const rev = parseFloat(proj.price) || 0;
-    const cost = parseFloat(proj.realCost || proj.cost) || 0;
+    const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
+    const extraProfit = rev - cost;
+    const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+    const partnerShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
     projectsRevenue += rev;
     projectsCost += cost;
+    projectsStoreShare += storeShare;
+    projectsPartnerShare += partnerShare;
     return {
       id: proj.id,
       projectNumber: proj.projectNumber || proj.id.slice(-6).toUpperCase(),
@@ -349,6 +356,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       customerName: proj.customerName,
       revenue: rev,
       cost,
+      extraProfit,
+      storeShare,
+      partnerShare,
       profit: rev - cost,
       status: proj.status
     };
@@ -357,9 +367,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Total Additional Expenses
   const totalExpenses = monthExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
 
-  // Executive Totals
+  // Executive Totals — for projects, only the store's share counts as store profit
   const totalGrossRevenue = storeItemsRevenue + projectsRevenue;
-  const totalGoodsCost = storeItemsCost + projectsCost;
+  const totalGoodsCost = storeItemsCost + projectsCost + projectsPartnerShare;
   const clearNetProfit = totalGrossRevenue - totalGoodsCost - totalExpenses;
   const profitMarginPercent = totalGrossRevenue > 0 ? ((clearNetProfit / totalGrossRevenue) * 100) : 0;
 
@@ -444,7 +454,10 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       let projRev = 0, projCost = 0;
       const projRows = mProjects.map(proj => {
         const rev = parseFloat(proj.price) || 0;
-        const cost = parseFloat(proj.realCost || proj.cost) || 0;
+        const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
+        const extraProfit = rev - cost;
+        const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+        const partnerShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
         projRev += rev;
         projCost += cost;
         return {
@@ -453,6 +466,8 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           customer: proj.customerName,
           revenue: rev,
           cost,
+          storeShare,
+          partnerShare,
           profit: rev - cost,
           status: proj.status
         };
@@ -460,14 +475,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
       const totalExp = mExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
       const grossRev = storeRev + projRev;
-      const goodsCost = storeCost + projCost;
+      const projExtraProfit = projRev - projCost;
+      const projPartnerShare = projExtraProfit > 0 ? projExtraProfit * 0.5 : 0;
+      const goodsCost = storeCost + projCost + projPartnerShare;
       const netProfit = grossRev - goodsCost - totalExp;
       const margin = grossRev > 0 ? (netProfit / grossRev) * 100 : 0;
 
       return {
         month: m,
         label: isAr ? MONTH_NAMES_AR[m] : MONTH_NAMES[m],
-        storeRev, storeCost, projRev, projCost, totalExp, grossRev, goodsCost, netProfit, margin,
+        storeRev, storeCost, projRev, projCost, projPartnerShare, totalExp, grossRev, goodsCost, netProfit, margin,
         orderRows, projRows, expenseRows: mExpenses
       };
     });
@@ -560,9 +577,10 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         isAr ? 'كود المشروع' : 'Project Code',
         isAr ? 'اسم المشروع' : 'Project Name',
         isAr ? 'العميل' : 'Client',
-        isAr ? 'السعر' : 'Price',
-        isAr ? 'التكلفة' : 'Cost',
-        isAr ? 'صافي الربح' : 'Net Profit',
+        isAr ? 'السعر الكلي' : 'Total Price',
+        isAr ? 'تكلفة المكونات' : 'Components Cost',
+        isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)',
+        isAr ? 'حصة الشريك (50%)' : 'Partner Share (50%)',
         isAr ? 'الحالة' : 'Status',
       ];
       const allProjRows = [];
@@ -571,17 +589,18 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         md.projRows.forEach(p => {
           allProjRows.push([
             `${md.label} ${selectedYear}`, p.code, p.name, p.customer,
-            p.revenue, p.cost, p.profit, p.status
+            p.revenue, p.cost, p.storeShare, p.partnerShare, p.status
           ]);
         });
+        const mdExtraProfit = md.projRev - md.projCost;
         allProjRows.push([
           `${isAr ? 'إجمالي' : 'Subtotal'} ${md.label}`, '', '', '',
-          md.projRev, md.projCost, md.projRev - md.projCost, ''
+          md.projRev, md.projCost, mdExtraProfit > 0 ? mdExtraProfit * 0.5 : 0, mdExtraProfit > 0 ? mdExtraProfit * 0.5 : 0, ''
         ]);
         allProjRows.push([]);
       });
       const wsPrj = XLSX.utils.aoa_to_sheet([prjHeader, ...allProjRows]);
-      wsPrj['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 28 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }];
+      wsPrj['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 28 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 12 }];
       XLSX.utils.book_append_sheet(wb, wsPrj, isAr ? 'طلبات المشاريع' : 'Project Orders');
     }
 
@@ -781,6 +800,53 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           </div>
         </div>
       </div>
+
+      {/* Project Income Breakdown — only show if there are project orders with cost data */}
+      {projectsDetails.some(p => p.cost > 0) && (
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: '14px',
+          marginTop: '16px',
+          padding: '16px',
+          borderRadius: '14px',
+          background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.08) 0%, rgba(59, 130, 246, 0.04) 100%)',
+          border: '1px solid rgba(168, 85, 247, 0.2)'
+        }}>
+          <div style={{ textAlign: 'center', padding: '10px' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
+              {isAr ? 'إجمالي دخل المشاريع' : 'Total Project Income'}
+            </div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#c084fc' }}>
+              {projectsRevenue.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
+            </div>
+          </div>
+          <div style={{ textAlign: 'center', padding: '10px' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
+              {isAr ? 'تكلفة المكونات' : 'Components Cost'}
+            </div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#facc15' }}>
+              {projectsCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
+            </div>
+          </div>
+          <div style={{ textAlign: 'center', padding: '10px' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
+              {isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}
+            </div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#38bdf8' }}>
+              {projectsStoreShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
+            </div>
+          </div>
+          <div style={{ textAlign: 'center', padding: '10px' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
+              {isAr ? 'حصة شريك المشروع (50%)' : 'Project Partner Share (50%)'}
+            </div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fb923c' }}>
+              {projectsPartnerShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* PARTNERS MANAGEMENT & DISTRIBUTION SECTION */}
       <div className="income-section-box">
@@ -998,9 +1064,10 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                   <th>{isAr ? 'كود المشروع' : 'Project Code'}</th>
                   <th>{isAr ? 'اسم المشروع' : 'Project Name'}</th>
                   <th>{isAr ? 'العميل' : 'Client'}</th>
-                  <th>{isAr ? 'السعر المحدد' : 'Price Quoted'}</th>
-                  <th>{isAr ? 'تكلفة القطع' : 'Cost of Parts'}</th>
-                  <th>{isAr ? 'صافي الربح' : 'Clear Profit'}</th>
+                  <th>{isAr ? 'السعر الكلي' : 'Total Price'}</th>
+                  <th>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</th>
+                  <th>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</th>
+                  <th>{isAr ? 'حصة الشريك (50%)' : 'Partner Share (50%)'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1013,13 +1080,18 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     <td>{pr.customerName}</td>
                     <td style={{ fontWeight: 700, color: 'var(--volt-green)' }}>{pr.revenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td style={{ color: '#facc15' }}>{pr.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
-                    <td>
-                      <span className="profit-badge-pill positive">
-                        +{pr.profit.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
-                      </span>
-                    </td>
+                    <td style={{ color: '#38bdf8', fontWeight: 700 }}>{pr.storeShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                    <td style={{ color: '#fb923c', fontWeight: 700 }}>{pr.partnerShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                   </tr>
                 ))}
+                {/* Totals row */}
+                <tr style={{ borderTop: '2px solid rgba(168, 85, 247, 0.3)', fontWeight: 800 }}>
+                  <td colSpan={3} style={{ textAlign: isAr ? 'right' : 'left', color: 'var(--text-muted)' }}>{isAr ? 'الإجمالي' : 'Total'}</td>
+                  <td style={{ color: 'var(--volt-green)' }}>{projectsRevenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                  <td style={{ color: '#facc15' }}>{projectsCost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                  <td style={{ color: '#38bdf8' }}>{projectsStoreShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                  <td style={{ color: '#fb923c' }}>{projectsPartnerShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                </tr>
               </tbody>
             </table>
           </div>
