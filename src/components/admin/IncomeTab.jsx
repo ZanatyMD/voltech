@@ -371,119 +371,244 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     }
   };
 
-  // Excel Export — all income & outcome data (no partner system)
+  // Excel Export — cumulative: ALL months with data, not just selected month
   const handleExportExcel = () => {
-    const monthLabel = isAr ? MONTH_NAMES_AR[selectedMonth] : MONTH_NAMES[selectedMonth];
-    const fileName = `Voltech_Income_${MONTH_NAMES[selectedMonth]}_${selectedYear}.xlsx`;
+    const fileName = `Voltech_Income_Report_${selectedYear}.xlsx`;
     const wb = XLSX.utils.book_new();
 
-    // ===== SHEET 1: Summary Overview =====
-    const summaryData = [
-      [isAr ? 'ملخص الدخل والمصاريف — فولتك' : 'Voltech Income & Expenses Summary'],
-      [isAr ? 'الفترة:' : 'Period:', `${monthLabel} ${selectedYear}`],
-      [],
-      [isAr ? 'البند' : 'Item', isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)'],
-      [isAr ? 'إجمالي إيرادات طلبات المتجر' : 'Store Orders Revenue', storeItemsRevenue],
-      [isAr ? 'إجمالي إيرادات المشاريع' : 'Project Orders Revenue', projectsRevenue],
-      [isAr ? '= إجمالي الدخل (المبيعات)' : '= Total Gross Revenue', totalGrossRevenue],
-      [],
-      [isAr ? 'تكلفة بضاعة المتجر المباعة (سعر التكلفة الحقيقي)' : 'Store Goods Cost (Real Price)', storeItemsCost],
-      [isAr ? 'تكلفة قطع المشاريع' : 'Project Parts Cost', projectsCost],
-      [isAr ? '= إجمالي تكلفة البضاعة المباعة' : '= Total Cost of Goods Sold', totalGoodsCost],
-      [],
-      [isAr ? 'المصاريف التشغيلية الإضافية' : 'Operational Expenses', totalExpenses],
-      [],
-      [isAr ? '★ صافي الربح الصافي' : '★ Clear Net Profit', clearNetProfit],
-      [isAr ? 'هامش الربح (%)' : 'Profit Margin (%)', `${profitMarginPercent.toFixed(1)}%`],
-    ];
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
-    wsSummary['!cols'] = [{ wch: 45 }, { wch: 20 }];
-    XLSX.utils.book_append_sheet(wb, wsSummary, isAr ? 'ملخص' : 'Summary');
+    // Helper: check if order belongs to a given month/year
+    const orderInMonth = (dateStr, m, y) => {
+      if (!dateStr) return false;
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return false;
+      return d.getMonth() === m && d.getFullYear() === y;
+    };
 
-    // ===== SHEET 2: Store Orders Details =====
-    const ordersHeader = [
+    // Find all months that have ANY data in the selected year
+    const allMonths = [];
+    for (let m = 0; m < 12; m++) {
+      const hasOrders = orders.some(o => o.status !== 'Cancelled' && o.status !== 'Returned' && orderInMonth(o.orderDate || o.createdAt, m, selectedYear));
+      const hasProjects = projectOrders.some(p => p.status !== 'Cancelled' && p.price && parseFloat(p.price) > 0 && orderInMonth(p.orderDate || p.createdAt, m, selectedYear));
+      const hasExpenses = expenses.some(e => orderInMonth(e.date, m, selectedYear));
+      if (hasOrders || hasProjects || hasExpenses) {
+        allMonths.push(m);
+      }
+    }
+
+    // If no data at all, just export empty with a note
+    if (allMonths.length === 0) {
+      const ws = XLSX.utils.aoa_to_sheet([
+        [isAr ? 'لا توجد بيانات في هذه السنة' : 'No data found for this year'],
+      ]);
+      XLSX.utils.book_append_sheet(wb, ws, isAr ? 'ملخص' : 'Summary');
+      XLSX.writeFile(wb, fileName);
+      return;
+    }
+
+    // Build per-month calculations
+    const monthlyData = allMonths.map(m => {
+      const mOrders = orders.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned' && orderInMonth(o.orderDate || o.createdAt, m, selectedYear));
+      const mProjects = projectOrders.filter(p => p.status !== 'Cancelled' && p.price && parseFloat(p.price) > 0 && orderInMonth(p.orderDate || p.createdAt, m, selectedYear));
+      const mExpenses = expenses.filter(e => orderInMonth(e.date, m, selectedYear));
+
+      let storeRev = 0, storeCost = 0;
+      const orderRows = mOrders.map(order => {
+        let oRev = 0, oCost = 0;
+        (order.items || []).forEach(it => {
+          const p = parseFloat(it.price) || 0;
+          const q = parseInt(it.quantity, 10) || 1;
+          oRev += p * q;
+          oCost += getItemCost(it);
+        });
+        storeRev += oRev;
+        storeCost += oCost;
+        return {
+          orderNumber: order.orderNumber || order.id.slice(-6).toUpperCase(),
+          date: order.orderDate,
+          customer: order.customerName,
+          items: (order.items || []).length,
+          revenue: oRev,
+          cost: oCost,
+          profit: oRev - oCost,
+          status: order.status
+        };
+      });
+
+      let projRev = 0, projCost = 0;
+      const projRows = mProjects.map(proj => {
+        const rev = parseFloat(proj.price) || 0;
+        const cost = parseFloat(proj.realCost || proj.cost) || 0;
+        projRev += rev;
+        projCost += cost;
+        return {
+          code: proj.projectNumber || proj.id.slice(-6).toUpperCase(),
+          name: proj.projectName,
+          customer: proj.customerName,
+          revenue: rev,
+          cost,
+          profit: rev - cost,
+          status: proj.status
+        };
+      });
+
+      const totalExp = mExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+      const grossRev = storeRev + projRev;
+      const goodsCost = storeCost + projCost;
+      const netProfit = grossRev - goodsCost - totalExp;
+      const margin = grossRev > 0 ? (netProfit / grossRev) * 100 : 0;
+
+      return {
+        month: m,
+        label: isAr ? MONTH_NAMES_AR[m] : MONTH_NAMES[m],
+        storeRev, storeCost, projRev, projCost, totalExp, grossRev, goodsCost, netProfit, margin,
+        orderRows, projRows, expenseRows: mExpenses
+      };
+    });
+
+    // ===== SHEET 1: Monthly Summary (all months as rows) =====
+    const sumHeader = [
+      isAr ? 'الشهر' : 'Month',
+      isAr ? 'إيرادات المتجر' : 'Store Revenue',
+      isAr ? 'تكلفة بضاعة المتجر' : 'Store Cost',
+      isAr ? 'إيرادات المشاريع' : 'Projects Revenue',
+      isAr ? 'تكلفة المشاريع' : 'Projects Cost',
+      isAr ? 'إجمالي الدخل' : 'Total Revenue',
+      isAr ? 'إجمالي التكاليف' : 'Total Costs',
+      isAr ? 'المصاريف التشغيلية' : 'Expenses',
+      isAr ? 'صافي الربح' : 'Net Profit',
+      isAr ? 'هامش الربح %' : 'Margin %',
+    ];
+    const sumRows = monthlyData.map(md => [
+      `${md.label} ${selectedYear}`,
+      md.storeRev, md.storeCost, md.projRev, md.projCost,
+      md.grossRev, md.goodsCost, md.totalExp, md.netProfit,
+      `${md.margin.toFixed(1)}%`
+    ]);
+    // Grand total row
+    const grandStoreRev = monthlyData.reduce((s, d) => s + d.storeRev, 0);
+    const grandStoreCost = monthlyData.reduce((s, d) => s + d.storeCost, 0);
+    const grandProjRev = monthlyData.reduce((s, d) => s + d.projRev, 0);
+    const grandProjCost = monthlyData.reduce((s, d) => s + d.projCost, 0);
+    const grandExp = monthlyData.reduce((s, d) => s + d.totalExp, 0);
+    const grandRev = monthlyData.reduce((s, d) => s + d.grossRev, 0);
+    const grandCost = monthlyData.reduce((s, d) => s + d.goodsCost, 0);
+    const grandNet = monthlyData.reduce((s, d) => s + d.netProfit, 0);
+    const grandMargin = grandRev > 0 ? (grandNet / grandRev) * 100 : 0;
+    sumRows.push([]);
+    sumRows.push([
+      isAr ? `★ إجمالي السنة ${selectedYear}` : `★ YEAR TOTAL ${selectedYear}`,
+      grandStoreRev, grandStoreCost, grandProjRev, grandProjCost,
+      grandRev, grandCost, grandExp, grandNet,
+      `${grandMargin.toFixed(1)}%`
+    ]);
+    const wsSummary = XLSX.utils.aoa_to_sheet([
+      [isAr ? `تقرير الدخل والأرباح — فولتك — ${selectedYear}` : `Voltech Income Report — ${selectedYear}`],
+      [],
+      sumHeader,
+      ...sumRows
+    ]);
+    wsSummary['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 12 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, isAr ? 'ملخص الشهور' : 'Monthly Summary');
+
+    // ===== SHEET 2: All Store Orders (grouped by month) =====
+    const ordHeader = [
+      isAr ? 'الشهر' : 'Month',
       isAr ? 'رقم الطلب' : 'Order #',
       isAr ? 'التاريخ' : 'Date',
       isAr ? 'العميل' : 'Client',
       isAr ? 'عدد القطع' : 'Items',
-      isAr ? 'إجمالي البيع (ج.م)' : 'Selling Total (EGP)',
-      isAr ? 'سعر التكلفة الحقيقي (ج.م)' : 'Real Cost (EGP)',
-      isAr ? 'صافي الربح (ج.م)' : 'Net Profit (EGP)',
+      isAr ? 'إجمالي البيع' : 'Selling Total',
+      isAr ? 'التكلفة الحقيقية' : 'Real Cost',
+      isAr ? 'صافي الربح' : 'Net Profit',
       isAr ? 'الحالة' : 'Status',
     ];
-    const ordersRows = ordersDetails.map(ord => [
-      ord.orderNumber,
-      new Date(ord.date).toLocaleDateString(),
-      ord.customerName || (isAr ? 'عميل' : 'Customer'),
-      ord.itemsCount,
-      ord.revenue,
-      ord.cost,
-      ord.profit,
-      ord.status
-    ]);
-    // Add totals row
-    ordersRows.push([]);
-    ordersRows.push([
-      isAr ? 'الإجمالي' : 'TOTAL', '', '', '',
-      storeItemsRevenue, storeItemsCost, storeItemsRevenue - storeItemsCost, ''
-    ]);
-    const wsOrders = XLSX.utils.aoa_to_sheet([ordersHeader, ...ordersRows]);
-    wsOrders['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 8 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 }];
-    XLSX.utils.book_append_sheet(wb, wsOrders, isAr ? 'طلبات المتجر' : 'Store Orders');
+    const allOrderRows = [];
+    monthlyData.forEach(md => {
+      if (md.orderRows.length === 0) return;
+      md.orderRows.forEach(o => {
+        allOrderRows.push([
+          `${md.label} ${selectedYear}`,
+          o.orderNumber,
+          new Date(o.date).toLocaleDateString(),
+          o.customer || (isAr ? 'عميل' : 'Customer'),
+          o.items, o.revenue, o.cost, o.profit, o.status
+        ]);
+      });
+      // Month subtotal
+      allOrderRows.push([
+        `${isAr ? 'إجمالي' : 'Subtotal'} ${md.label}`, '', '', '', '',
+        md.storeRev, md.storeCost, md.storeRev - md.storeCost, ''
+      ]);
+      allOrderRows.push([]);
+    });
+    const wsOrd = XLSX.utils.aoa_to_sheet([ordHeader, ...allOrderRows]);
+    wsOrd['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }];
+    XLSX.utils.book_append_sheet(wb, wsOrd, isAr ? 'طلبات المتجر' : 'Store Orders');
 
-    // ===== SHEET 3: Project Orders Details =====
-    if (projectsDetails.length > 0) {
-      const projHeader = [
+    // ===== SHEET 3: All Project Orders (grouped by month) =====
+    const hasAnyProjects = monthlyData.some(md => md.projRows.length > 0);
+    if (hasAnyProjects) {
+      const prjHeader = [
+        isAr ? 'الشهر' : 'Month',
         isAr ? 'كود المشروع' : 'Project Code',
         isAr ? 'اسم المشروع' : 'Project Name',
         isAr ? 'العميل' : 'Client',
-        isAr ? 'السعر المحدد (ج.م)' : 'Price Quoted (EGP)',
-        isAr ? 'تكلفة القطع (ج.م)' : 'Parts Cost (EGP)',
-        isAr ? 'صافي الربح (ج.م)' : 'Net Profit (EGP)',
+        isAr ? 'السعر' : 'Price',
+        isAr ? 'التكلفة' : 'Cost',
+        isAr ? 'صافي الربح' : 'Net Profit',
         isAr ? 'الحالة' : 'Status',
       ];
-      const projRows = projectsDetails.map(pr => [
-        pr.projectNumber,
-        pr.projectName,
-        pr.customerName,
-        pr.revenue,
-        pr.cost,
-        pr.profit,
-        pr.status
-      ]);
-      projRows.push([]);
-      projRows.push([
-        isAr ? 'الإجمالي' : 'TOTAL', '', '',
-        projectsRevenue, projectsCost, projectsRevenue - projectsCost, ''
-      ]);
-      const wsProj = XLSX.utils.aoa_to_sheet([projHeader, ...projRows]);
-      wsProj['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 20 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 }];
-      XLSX.utils.book_append_sheet(wb, wsProj, isAr ? 'طلبات المشاريع' : 'Project Orders');
+      const allProjRows = [];
+      monthlyData.forEach(md => {
+        if (md.projRows.length === 0) return;
+        md.projRows.forEach(p => {
+          allProjRows.push([
+            `${md.label} ${selectedYear}`, p.code, p.name, p.customer,
+            p.revenue, p.cost, p.profit, p.status
+          ]);
+        });
+        allProjRows.push([
+          `${isAr ? 'إجمالي' : 'Subtotal'} ${md.label}`, '', '', '',
+          md.projRev, md.projCost, md.projRev - md.projCost, ''
+        ]);
+        allProjRows.push([]);
+      });
+      const wsPrj = XLSX.utils.aoa_to_sheet([prjHeader, ...allProjRows]);
+      wsPrj['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 28 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }];
+      XLSX.utils.book_append_sheet(wb, wsPrj, isAr ? 'طلبات المشاريع' : 'Project Orders');
     }
 
-    // ===== SHEET 4: Expenses Log =====
-    if (monthExpenses.length > 0) {
+    // ===== SHEET 4: All Expenses (grouped by month) =====
+    const hasAnyExpenses = monthlyData.some(md => md.expenseRows.length > 0);
+    if (hasAnyExpenses) {
       const expHeader = [
+        isAr ? 'الشهر' : 'Month',
         isAr ? 'التاريخ' : 'Date',
         isAr ? 'من دفع' : 'Paid By',
         isAr ? 'الفئة' : 'Category',
         isAr ? 'البيان' : 'Description',
-        isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)',
+        isAr ? 'المبلغ' : 'Amount',
       ];
-      const expRows = monthExpenses.map(exp => [
-        exp.date,
-        exp.partnerName,
-        getCategoryLabel(exp.category),
-        exp.description || (isAr ? 'بدون بيان' : 'N/A'),
-        parseFloat(exp.amount) || 0
-      ]);
-      expRows.push([]);
-      expRows.push([
-        isAr ? 'الإجمالي' : 'TOTAL', '', '', '',
-        totalExpenses
-      ]);
-      const wsExp = XLSX.utils.aoa_to_sheet([expHeader, ...expRows]);
-      wsExp['!cols'] = [{ wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 16 }];
+      const allExpRows = [];
+      monthlyData.forEach(md => {
+        if (md.expenseRows.length === 0) return;
+        md.expenseRows.forEach(exp => {
+          allExpRows.push([
+            `${md.label} ${selectedYear}`,
+            exp.date, exp.partnerName,
+            getCategoryLabel(exp.category),
+            exp.description || (isAr ? 'بدون بيان' : 'N/A'),
+            parseFloat(exp.amount) || 0
+          ]);
+        });
+        allExpRows.push([
+          `${isAr ? 'إجمالي' : 'Subtotal'} ${md.label}`, '', '', '', '',
+          md.totalExp
+        ]);
+        allExpRows.push([]);
+      });
+      const wsExp = XLSX.utils.aoa_to_sheet([expHeader, ...allExpRows]);
+      wsExp['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 14 }];
       XLSX.utils.book_append_sheet(wb, wsExp, isAr ? 'المصاريف' : 'Expenses');
     }
 
