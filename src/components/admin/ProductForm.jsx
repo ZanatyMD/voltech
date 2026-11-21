@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useProducts } from '../../context/ProductContext';
 import { useCategories } from '../../context/CategoryContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { X, Save, Upload, Clipboard, Plus, Trash2 } from 'lucide-react';
+import { X, Save, Upload, Clipboard, Plus, Trash2, PackagePlus } from 'lucide-react';
 import './ProductForm.css';
 
 function ProductForm({ product, onClose }) {
@@ -17,6 +17,11 @@ function ProductForm({ product, onClose }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isGalleryDragging, setIsGalleryDragging] = useState(false);
   const [pasteTarget, setPasteTarget] = useState('main'); // 'main' or 'gallery'
+
+  // New Stock Addition state (only used when editing an existing product)
+  const [newStockQty, setNewStockQty] = useState('');
+  const [newStockCost, setNewStockCost] = useState('');
+  const [showNewStockCost, setShowNewStockCost] = useState(false);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -212,6 +217,24 @@ function ProductForm({ product, onClose }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+
+    // Calculate weighted average real price if new stock was added
+    let finalStock = parseInt(formData.stock, 10) || 0;
+    let finalRealPrice = parseFloat(formData.realPrice) || 0;
+
+    if (product && newStockQty && parseInt(newStockQty, 10) > 0) {
+      const addQty = parseInt(newStockQty, 10);
+      const addCost = parseFloat(newStockCost) || 0;
+      const existingStock = parseInt(formData.stock, 10) || 0;
+      const existingCost = parseFloat(formData.realPrice) || 0;
+
+      // Weighted average cost: (old_stock * old_cost + new_stock * new_cost) / total_stock
+      const totalStock = existingStock + addQty;
+      if (totalStock > 0) {
+        finalRealPrice = ((existingStock * existingCost) + (addQty * addCost)) / totalStock;
+      }
+      finalStock = totalStock;
+    }
     
     const formattedVariants = (formData.variants || [])
       .filter(v => v.name && v.name.trim())
@@ -226,8 +249,8 @@ function ProductForm({ product, onClose }) {
       ...formData,
       originalPrice: parseFloat(formData.originalPrice),
       currentPrice: parseFloat(formData.currentPrice),
-      realPrice: parseFloat(formData.realPrice) || 0,
-      stock: parseInt(formData.stock, 10),
+      realPrice: Math.round(finalRealPrice * 100) / 100,
+      stock: finalStock,
       variants: formattedVariants,
       requiresSpecification: Boolean(formData.requiresSpecification)
     };
@@ -337,6 +360,103 @@ function ProductForm({ product, onClose }) {
               />
             </div>
           </div>
+
+          {/* Add New Stock Section — only when editing an existing product */}
+          {product && (
+            <div className="form-group" style={{
+              background: 'linear-gradient(135deg, rgba(0, 255, 136, 0.06) 0%, rgba(56, 189, 248, 0.04) 100%)',
+              border: '1px dashed rgba(0, 255, 136, 0.35)',
+              borderRadius: '14px',
+              padding: '16px 20px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                <PackagePlus size={20} color="var(--volt-green)" />
+                <label className="form-label" style={{ margin: 0, color: 'var(--volt-green)', fontWeight: 800, fontSize: '0.95rem' }}>
+                  {isAr ? 'إضافة مخزون جديد (بتكلفة مختلفة)' : 'Add New Stock (with different cost)'}
+                </label>
+              </div>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: '1.4' }}>
+                {isAr 
+                  ? 'أدخل كمية المخزون الجديد وتكلفته الحقيقية، وسيتم حساب متوسط التكلفة المرجح تلقائياً (المخزون القديم × تكلفته + المخزون الجديد × تكلفته) ÷ إجمالي المخزون'
+                  : 'Enter new stock qty and its real cost. The system will calculate a weighted average cost: (old_stock × old_cost + new_stock × new_cost) ÷ total_stock'}
+              </p>
+              <div className="form-row" style={{ gap: '12px' }}>
+                <div className="form-group flex-1">
+                  <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                    {isAr ? 'كمية المخزون الجديد' : 'New Stock Quantity'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="form-input"
+                    value={newStockQty}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewStockQty(val);
+                      setShowNewStockCost(parseInt(val, 10) > 0);
+                    }}
+                    placeholder={isAr ? 'مثال: 10' : 'e.g. 10'}
+                    style={{ borderColor: 'rgba(0, 255, 136, 0.3)' }}
+                  />
+                </div>
+                {showNewStockCost && (
+                  <div className="form-group flex-1">
+                    <label className="form-label" style={{ fontSize: '0.82rem', color: '#facc15' }}>
+                      {isAr ? 'تكلفة القطعة الواحدة من المخزون الجديد (ج.م)' : 'Real Cost per Unit of New Stock (EGP)'}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="form-input"
+                      value={newStockCost}
+                      onChange={(e) => setNewStockCost(e.target.value)}
+                      placeholder={isAr ? 'تكلفة القطعة الجديدة' : 'Cost per new unit'}
+                      style={{ borderColor: 'rgba(234, 179, 8, 0.4)' }}
+                    />
+                  </div>
+                )}
+              </div>
+              {/* Live Preview of weighted average calculation */}
+              {showNewStockCost && newStockCost && parseFloat(newStockCost) > 0 && (
+                <div style={{
+                  marginTop: '12px',
+                  padding: '10px 14px',
+                  background: 'rgba(0, 0, 0, 0.3)',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  fontSize: '0.85rem'
+                }}>
+                  {(() => {
+                    const oldStock = parseInt(formData.stock, 10) || 0;
+                    const oldCost = parseFloat(formData.realPrice) || 0;
+                    const addQty = parseInt(newStockQty, 10) || 0;
+                    const addCost = parseFloat(newStockCost) || 0;
+                    const totalStock = oldStock + addQty;
+                    const avgCost = totalStock > 0 ? ((oldStock * oldCost) + (addQty * addCost)) / totalStock : 0;
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                          <span>{isAr ? `المخزون الحالي: ${oldStock} قطعة × ${oldCost.toFixed(2)} ج.م` : `Current: ${oldStock} units × EGP ${oldCost.toFixed(2)}`}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#38bdf8' }}>
+                          <span>{isAr ? `+ مخزون جديد: ${addQty} قطعة × ${addCost.toFixed(2)} ج.م` : `+ New: ${addQty} units × EGP ${addCost.toFixed(2)}`}</span>
+                        </div>
+                        <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ color: '#ffffff', fontWeight: 700 }}>
+                            {isAr ? `= المخزون الكلي: ${totalStock} قطعة` : `= Total Stock: ${totalStock} units`}
+                          </span>
+                          <span style={{ color: 'var(--volt-green)', fontWeight: 800, fontSize: '0.95rem' }}>
+                            {isAr ? `متوسط التكلفة: ${avgCost.toFixed(2)} ج.م` : `Avg Cost: EGP ${avgCost.toFixed(2)}`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Product Variants / Sizes Section */}
           <div className="form-group variants-section-admin">

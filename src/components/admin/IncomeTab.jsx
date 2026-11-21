@@ -16,11 +16,13 @@ import {
   Info,
   ArrowUpRight,
   ArrowDownRight,
-  Wallet
+  Wallet,
+  FileSpreadsheet
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useLanguage } from '../../context/LanguageContext';
+import * as XLSX from 'xlsx';
 import './IncomeTab.css';
 
 const MONTH_NAMES = [
@@ -369,6 +371,126 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     }
   };
 
+  // Excel Export — all income & outcome data (no partner system)
+  const handleExportExcel = () => {
+    const monthLabel = isAr ? MONTH_NAMES_AR[selectedMonth] : MONTH_NAMES[selectedMonth];
+    const fileName = `Voltech_Income_${MONTH_NAMES[selectedMonth]}_${selectedYear}.xlsx`;
+    const wb = XLSX.utils.book_new();
+
+    // ===== SHEET 1: Summary Overview =====
+    const summaryData = [
+      [isAr ? 'ملخص الدخل والمصاريف — فولتك' : 'Voltech Income & Expenses Summary'],
+      [isAr ? 'الفترة:' : 'Period:', `${monthLabel} ${selectedYear}`],
+      [],
+      [isAr ? 'البند' : 'Item', isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)'],
+      [isAr ? 'إجمالي إيرادات طلبات المتجر' : 'Store Orders Revenue', storeItemsRevenue],
+      [isAr ? 'إجمالي إيرادات المشاريع' : 'Project Orders Revenue', projectsRevenue],
+      [isAr ? '= إجمالي الدخل (المبيعات)' : '= Total Gross Revenue', totalGrossRevenue],
+      [],
+      [isAr ? 'تكلفة بضاعة المتجر المباعة (سعر التكلفة الحقيقي)' : 'Store Goods Cost (Real Price)', storeItemsCost],
+      [isAr ? 'تكلفة قطع المشاريع' : 'Project Parts Cost', projectsCost],
+      [isAr ? '= إجمالي تكلفة البضاعة المباعة' : '= Total Cost of Goods Sold', totalGoodsCost],
+      [],
+      [isAr ? 'المصاريف التشغيلية الإضافية' : 'Operational Expenses', totalExpenses],
+      [],
+      [isAr ? '★ صافي الربح الصافي' : '★ Clear Net Profit', clearNetProfit],
+      [isAr ? 'هامش الربح (%)' : 'Profit Margin (%)', `${profitMarginPercent.toFixed(1)}%`],
+    ];
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    wsSummary['!cols'] = [{ wch: 45 }, { wch: 20 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, isAr ? 'ملخص' : 'Summary');
+
+    // ===== SHEET 2: Store Orders Details =====
+    const ordersHeader = [
+      isAr ? 'رقم الطلب' : 'Order #',
+      isAr ? 'التاريخ' : 'Date',
+      isAr ? 'العميل' : 'Client',
+      isAr ? 'عدد القطع' : 'Items',
+      isAr ? 'إجمالي البيع (ج.م)' : 'Selling Total (EGP)',
+      isAr ? 'سعر التكلفة الحقيقي (ج.م)' : 'Real Cost (EGP)',
+      isAr ? 'صافي الربح (ج.م)' : 'Net Profit (EGP)',
+      isAr ? 'الحالة' : 'Status',
+    ];
+    const ordersRows = ordersDetails.map(ord => [
+      ord.orderNumber,
+      new Date(ord.date).toLocaleDateString(),
+      ord.customerName || (isAr ? 'عميل' : 'Customer'),
+      ord.itemsCount,
+      ord.revenue,
+      ord.cost,
+      ord.profit,
+      ord.status
+    ]);
+    // Add totals row
+    ordersRows.push([]);
+    ordersRows.push([
+      isAr ? 'الإجمالي' : 'TOTAL', '', '', '',
+      storeItemsRevenue, storeItemsCost, storeItemsRevenue - storeItemsCost, ''
+    ]);
+    const wsOrders = XLSX.utils.aoa_to_sheet([ordersHeader, ...ordersRows]);
+    wsOrders['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 8 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, wsOrders, isAr ? 'طلبات المتجر' : 'Store Orders');
+
+    // ===== SHEET 3: Project Orders Details =====
+    if (projectsDetails.length > 0) {
+      const projHeader = [
+        isAr ? 'كود المشروع' : 'Project Code',
+        isAr ? 'اسم المشروع' : 'Project Name',
+        isAr ? 'العميل' : 'Client',
+        isAr ? 'السعر المحدد (ج.م)' : 'Price Quoted (EGP)',
+        isAr ? 'تكلفة القطع (ج.م)' : 'Parts Cost (EGP)',
+        isAr ? 'صافي الربح (ج.م)' : 'Net Profit (EGP)',
+        isAr ? 'الحالة' : 'Status',
+      ];
+      const projRows = projectsDetails.map(pr => [
+        pr.projectNumber,
+        pr.projectName,
+        pr.customerName,
+        pr.revenue,
+        pr.cost,
+        pr.profit,
+        pr.status
+      ]);
+      projRows.push([]);
+      projRows.push([
+        isAr ? 'الإجمالي' : 'TOTAL', '', '',
+        projectsRevenue, projectsCost, projectsRevenue - projectsCost, ''
+      ]);
+      const wsProj = XLSX.utils.aoa_to_sheet([projHeader, ...projRows]);
+      wsProj['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 20 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 }];
+      XLSX.utils.book_append_sheet(wb, wsProj, isAr ? 'طلبات المشاريع' : 'Project Orders');
+    }
+
+    // ===== SHEET 4: Expenses Log =====
+    if (monthExpenses.length > 0) {
+      const expHeader = [
+        isAr ? 'التاريخ' : 'Date',
+        isAr ? 'من دفع' : 'Paid By',
+        isAr ? 'الفئة' : 'Category',
+        isAr ? 'البيان' : 'Description',
+        isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)',
+      ];
+      const expRows = monthExpenses.map(exp => [
+        exp.date,
+        exp.partnerName,
+        getCategoryLabel(exp.category),
+        exp.description || (isAr ? 'بدون بيان' : 'N/A'),
+        parseFloat(exp.amount) || 0
+      ]);
+      expRows.push([]);
+      expRows.push([
+        isAr ? 'الإجمالي' : 'TOTAL', '', '', '',
+        totalExpenses
+      ]);
+      const wsExp = XLSX.utils.aoa_to_sheet([expHeader, ...expRows]);
+      wsExp['!cols'] = [{ wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, wsExp, isAr ? 'المصاريف' : 'Expenses');
+    }
+
+    // Download
+    XLSX.writeFile(wb, fileName);
+  };
+
   return (
     <div className="income-tab-container" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Header Bar with Month/Year Controls */}
@@ -432,6 +554,23 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             style={{ padding: '8px 14px', fontSize: '0.85rem' }}
           >
             {isAr ? 'الشهر الحالي' : 'Current Month'}
+          </button>
+
+          <button 
+            className="btn btn-primary"
+            onClick={handleExportExcel}
+            style={{ 
+              padding: '8px 16px', 
+              fontSize: '0.85rem', 
+              display: 'inline-flex', 
+              alignItems: 'center', 
+              gap: '6px',
+              background: '#22c55e',
+              borderColor: '#22c55e'
+            }}
+          >
+            <FileSpreadsheet size={16} />
+            {isAr ? 'تحميل ملف Excel' : 'Export Excel Sheet'}
           </button>
         </div>
       </div>
