@@ -387,20 +387,28 @@ function AdminDashboard() {
   };
 
   const handleDeleteAllOrders = async () => {
-    if (window.confirm('Are you sure you want to DELETE ALL orders? This cannot be undone!')) {
-      if (window.confirm('This is your LAST warning. All order history will be permanently lost. Continue?')) {
-        try {
-          for (const order of orders) {
-            if (!order.stockRestored && order.status !== 'Cancelled') {
-              await restoreStockForItems(order.items);
-            }
-          }
-          await deleteAllOrders();
-        } catch (error) {
-          console.error("Failed to delete all orders:", error);
-          alert("Failed to delete all orders.");
+    const confirmation = window.prompt(
+      isAr 
+        ? 'تحذير شديد الخطورة: سيتم حذف جميع الطلبات وسجل المبيعات نهائياً ولن يمكن استرجاعها!\n\nلتأكيد هذا الإجراء، يرجى كتابة "DELETE" بالإنجليزية في المربع أدناه:' 
+        : 'CRITICAL WARNING: This will permanently delete ALL orders and sales history! This cannot be undone.\n\nTo confirm, please type "DELETE" in the box below:'
+    );
+    if (confirmation !== 'DELETE') {
+      if (confirmation !== null) {
+        alert(isAr ? 'تم إلغاء الحذف. لم يتطابق النص المدخل.' : 'Deletion cancelled. Confirmation text did not match.');
+      }
+      return;
+    }
+
+    try {
+      for (const order of orders) {
+        if (!order.stockRestored && order.status !== 'Cancelled') {
+          await restoreStockForItems(order.items);
         }
       }
+      await deleteAllOrders();
+    } catch (error) {
+      console.error("Failed to delete all orders:", error);
+      alert("Failed to delete all orders.");
     }
   };
 
