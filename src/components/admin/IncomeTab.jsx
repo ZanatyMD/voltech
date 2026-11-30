@@ -342,9 +342,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   const projectsDetails = monthProjects.map(proj => {
     const rev = parseFloat(proj.price) || 0;
     const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
-    const extraProfit = rev - cost;
-    const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-    const partnerShareTotal = extraProfit > 0 ? extraProfit * 0.5 : 0;
+    const extraProfit = Math.max(0, rev - cost);
+    let storeShare = 0;
+    if (proj.storeShare !== undefined && proj.storeShare !== null && proj.storeShare !== '') {
+      storeShare = parseFloat(proj.storeShare) || 0;
+    } else if (proj.storeSharePercent !== undefined && proj.storeSharePercent !== null && proj.storeSharePercent !== '') {
+      storeShare = extraProfit * (parseFloat(proj.storeSharePercent) / 100);
+    } else {
+      storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+    }
+    const partnerShareTotal = Math.max(0, extraProfit - storeShare);
 
     const assignedIds = Array.isArray(proj.assignedPartnerIds) ? proj.assignedPartnerIds : [];
     const assignedPartners = partners.filter(p => assignedIds.includes(p.id));
@@ -464,9 +471,16 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       const projRows = mProjects.map(proj => {
         const rev = parseFloat(proj.price) || 0;
         const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
-        const extraProfit = rev - cost;
-        const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-        const partnerShareTotal = extraProfit > 0 ? extraProfit * 0.5 : 0;
+        const extraProfit = Math.max(0, rev - cost);
+        let storeShare = 0;
+        if (proj.storeShare !== undefined && proj.storeShare !== null && proj.storeShare !== '') {
+          storeShare = parseFloat(proj.storeShare) || 0;
+        } else if (proj.storeSharePercent !== undefined && proj.storeSharePercent !== null && proj.storeSharePercent !== '') {
+          storeShare = extraProfit * (parseFloat(proj.storeSharePercent) / 100);
+        } else {
+          storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
+        }
+        const partnerShareTotal = Math.max(0, extraProfit - storeShare);
 
         const assignedIds = Array.isArray(proj.assignedPartnerIds) ? proj.assignedPartnerIds : [];
         const assignedPartners = partners.filter(p => assignedIds.includes(p.id));
@@ -814,8 +828,8 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           </div>
           <div className="kpi-subtext" style={{ color: '#ffffff', fontWeight: 600 }}>
             {isAr 
-              ? `هامش الربح الصافي: ${profitMarginPercent.toFixed(1)}% من إجمالي الدخل`
-              : `Profit Margin: ${profitMarginPercent.toFixed(1)}% of total revenue`}
+              ? `(أرباح المبيعات: ${(storeItemsRevenue - storeItemsCost).toFixed(0)} + حصة المشاريع: ${projectsStoreShare.toFixed(0)} - المصاريف: ${totalExpenses.toFixed(0)}) ج.م`
+              : `(Sales Profit: ${(storeItemsRevenue - storeItemsCost).toFixed(0)} + Projects Share: ${projectsStoreShare.toFixed(0)} - Expenses: ${totalExpenses.toFixed(0)}) EGP`}
           </div>
         </div>
       </div>
@@ -850,7 +864,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           </div>
           <div style={{ textAlign: 'center', padding: '10px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
-              {isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}
+              {isAr ? 'حصة المتجر من المشاريع' : 'Projects Store Share'}
             </div>
             <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#38bdf8' }}>
               {projectsStoreShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
@@ -858,7 +872,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           </div>
           <div style={{ textAlign: 'center', padding: '10px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
-              {isAr ? 'حصة شريك المشروع (50%)' : 'Project Partner Share (50%)'}
+              {isAr ? 'حصة الشركاء من المشاريع' : 'Project Partners Share'}
             </div>
             <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fb923c' }}>
               {projectsPartnerShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}

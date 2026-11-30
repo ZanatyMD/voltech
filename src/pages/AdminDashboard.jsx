@@ -4,11 +4,12 @@ import { useOrders } from '../context/OrderContext';
 import { useCategories } from '../context/CategoryContext';
 import ProductForm from '../components/admin/ProductForm';
 import OrderEditModal from '../components/admin/OrderEditModal';
-import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText, TrendingUp, Users } from 'lucide-react';
+import { Plus, Edit, Trash2, Package, Tag, AlertTriangle, Download, CheckCircle, Clock, RotateCcw, Trash, ChevronDown, ChevronUp, Phone, User, Calendar, ShoppingBag, Search, Check, X, Truck, Barcode as BarcodeIcon, FolderKanban, ExternalLink, MessageSquare, DollarSign, FileText, TrendingUp, Users, FileSpreadsheet, Link as LinkIcon } from 'lucide-react';
 import Barcode from 'react-barcode';
 import JsBarcode from 'jsbarcode';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import { logoBase64 } from '../assets/logoBase64';
 import { AmiriFont } from '../assets/AmiriFont';
 import { smartSearch } from '../utils/search';
@@ -24,7 +25,7 @@ function AdminDashboard() {
   const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
   const { products, stats, deleteProduct, updateProduct, deductStockForItems, restoreStockForItems } = useProducts();
   const { 
-    orders, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, 
+    orders, addOrder, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, 
     projectOrders, updateProjectOrder, deleteProjectOrder,
     damiettaShippingFee, updateDamiettaShippingFee
   } = useOrders();
@@ -47,6 +48,8 @@ function AdminDashboard() {
   const [projectStatusFilter, setProjectStatusFilter] = useState('all');
   const [pricingInputs, setPricingInputs] = useState({});
   const [costInputs, setCostInputs] = useState({});
+  const [storeShareInputs, setStoreShareInputs] = useState({});
+  const [projectLinkedOrders, setProjectLinkedOrders] = useState({});
   const [partnerSelections, setPartnerSelections] = useState({});
   const [partnersList, setPartnersList] = useState([]);
 
@@ -281,6 +284,16 @@ function AdminDashboard() {
 
   const handleSaveOrderFromModal = async (originalOrder, updatedData, newItems) => {
     try {
+      if (originalOrder.isNew || !originalOrder.id) {
+        await addOrder(updatedData);
+        if (updatedData.status !== 'Cancelled') {
+          await deductStockForItems(newItems);
+        }
+        setEditingOrder(null);
+        alert(isAr ? "تم إنشاء الطلب بنجاح!" : "Order created successfully!");
+        return;
+      }
+
       const wasCancelled = originalOrder.status === 'Cancelled';
       const isNowCancelled = updatedData.status === 'Cancelled';
 
@@ -320,11 +333,232 @@ function AdminDashboard() {
 
       await updateOrder(originalOrder.id, updatedData);
       setEditingOrder(null);
-      alert("Order updated successfully!");
+      alert(isAr ? "تم تعديل الطلب بنجاح!" : "Order updated successfully!");
     } catch (err) {
       console.error("Failed to update order:", err);
-      alert("Failed to save order changes.");
+      alert(isAr ? "فشل حفظ تعديلات الطلب." : "Failed to save order changes.");
     }
+  };
+
+  // Excel Export for All Products / Components
+  const handleExportProductsExcel = () => {
+    if (!products || products.length === 0) {
+      alert(isAr ? 'لا توجد مكونات لتصديرها!' : 'No components to export!');
+      return;
+    }
+
+    const fileName = `Voltech_Components_Inventory_${new Date().toISOString().split('T')[0]}.xlsx`;
+    const wb = XLSX.utils.book_new();
+
+    const headers = [
+      isAr ? 'كود الصنف (SKU)' : 'SKU',
+      isAr ? 'اسم المكون' : 'Component Name',
+      isAr ? 'القسم' : 'Category',
+      isAr ? 'سعر التكلفة (ج.م)' : 'Cost Price (EGP)',
+      isAr ? 'سعر البيع (ج.م)' : 'Selling Price (EGP)',
+      isAr ? 'المخزون المتوفر' : 'Stock',
+      isAr ? 'حالة التوفر' : 'Stock Status',
+      isAr ? 'إجمالي قيمة المخزون بالتكلفة (ج.م)' : 'Total Cost Value (EGP)',
+      isAr ? 'إجمالي قيمة المخزون بالبيع (ج.م)' : 'Total Selling Value (EGP)',
+      isAr ? 'عدد المتغيرات' : 'Variants Count',
+      isAr ? 'الوصف' : 'Description'
+    ];
+
+    let totalStockCount = 0;
+    let totalCostVal = 0;
+    let totalSellVal = 0;
+
+    const rows = products.map(p => {
+      const cost = parseFloat(p.costPrice || p.buyPrice || p.realCost) || 0;
+      const price = parseFloat(p.currentPrice) || 0;
+      const stock = parseInt(p.stock, 10) || 0;
+      const costVal = stock * cost;
+      const sellVal = stock * price;
+
+      totalStockCount += stock;
+      totalCostVal += costVal;
+      totalSellVal += sellVal;
+
+      const variantsCount = Array.isArray(p.variants) ? p.variants.length : 0;
+      const stockStatus = stock > 0 ? (isAr ? 'متوفر' : 'In Stock') : (isAr ? 'نفذت الكمية' : 'Out of Stock');
+
+      return [
+        p.sku || 'N/A',
+        p.name || '',
+        p.category || (isAr ? 'عام' : 'General'),
+        cost,
+        price,
+        stock,
+        stockStatus,
+        costVal,
+        sellVal,
+        variantsCount,
+        p.description ? p.description.slice(0, 150) : ''
+      ];
+    });
+
+    const summaryRow = [
+      isAr ? 'الإجمالي العام' : 'GRAND TOTAL',
+      isAr ? `${products.length} مكون` : `${products.length} components`,
+      '',
+      '',
+      '',
+      totalStockCount,
+      '',
+      totalCostVal,
+      totalSellVal,
+      '',
+      ''
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet([
+      [isAr ? `تقرير جرد ومخزون المكونات — شركة فولتك Voltech` : `Voltech Components & Inventory Report`],
+      [isAr ? `تاريخ التقرير: ${new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-US')}` : `Report Date: ${new Date().toLocaleDateString()}`],
+      [],
+      headers,
+      ...rows,
+      [],
+      summaryRow
+    ]);
+
+    ws['!cols'] = [
+      { wch: 16 }, // SKU
+      { wch: 36 }, // Name
+      { wch: 18 }, // Category
+      { wch: 18 }, // Cost
+      { wch: 18 }, // Price
+      { wch: 14 }, // Stock
+      { wch: 14 }, // Status
+      { wch: 22 }, // Cost Value
+      { wch: 22 }, // Sell Value
+      { wch: 14 }, // Variants
+      { wch: 40 }  // Description
+    ];
+
+    XLSX.utils.book_append_sheet(wb, ws, isAr ? 'المكونات والمخزون' : 'Components Inventory');
+    XLSX.writeFile(wb, fileName);
+  };
+
+  // Excel Export for All Orders
+  const handleExportOrdersExcel = () => {
+    if (!orders || orders.length === 0) {
+      alert(isAr ? 'لا توجد طلبات لتصديرها!' : 'No orders to export!');
+      return;
+    }
+
+    const fileName = `Voltech_Orders_Report_${new Date().toISOString().split('T')[0]}.xlsx`;
+    const wb = XLSX.utils.book_new();
+
+    const headers = [
+      isAr ? 'رقم الطلب' : 'Order #',
+      isAr ? 'تاريخ الطلب' : 'Order Date',
+      isAr ? 'اسم العميل' : 'Customer Name',
+      isAr ? 'رقم الهاتف' : 'Phone Number',
+      isAr ? 'حالة الطلب' : 'Status',
+      isAr ? 'طريقة التوصيل' : 'Delivery Type',
+      isAr ? 'عنوان التوصيل' : 'Delivery Address',
+      isAr ? 'طريقة الدفع' : 'Payment Method',
+      isAr ? 'عدد الأصناف' : 'Items Count',
+      isAr ? 'تفاصيل المكونات المطلوبة' : 'Items Details',
+      isAr ? 'المجموع الفرعي (ج.م)' : 'Subtotal (EGP)',
+      isAr ? 'مصاريف الشحن (ج.م)' : 'Shipping Fee (EGP)',
+      isAr ? 'رسوم الدفع (ج.م)' : 'Payment Fee (EGP)',
+      isAr ? 'إجمالي الطلب (ج.م)' : 'Total (EGP)',
+      isAr ? 'ملاحظات / سبب الإلغاء' : 'Notes / Cancel Reason'
+    ];
+
+    let totalRevenue = 0;
+    let totalItemsQuantity = 0;
+
+    const rows = orders.map(o => {
+      const orderNum = o.orderNumber || (o.id && o.id.slice(-6).toUpperCase()) || 'N/A';
+      const orderDateStr = o.orderDate ? new Date(o.orderDate).toLocaleString(isAr ? 'ar-EG' : 'en-US') : (o.createdAt ? new Date(o.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US') : '');
+      const custName = o.customerName || (isAr ? 'غير محدد' : 'N/A');
+      const custPhone = o.customerPhone || 'N/A';
+      const st = o.status || 'Pending';
+      const delType = o.isDelivery ? (o.deliveryZone || (isAr ? 'توصيل ديليفري' : 'Home Delivery')) : (isAr ? 'استلام من الفرع' : 'Store Pickup');
+      const delAddr = o.isDelivery ? (o.deliveryLocation || '') : (isAr ? 'المتجر' : 'Store');
+      const payMethod = o.paymentMethod === 'vodafone_cash' ? (isAr ? 'فودافون كاش' : 'Vodafone Cash') : (o.paymentMethod === 'instapay' ? 'InstaPay' : (isAr ? 'كاش عند الاستلام' : 'Cash'));
+
+      const orderItems = Array.isArray(o.items) ? o.items : [];
+      const itemsCount = orderItems.length;
+      const itemsDetailStr = orderItems.map(it => `${it.name || it.productName || 'صنف'} (x${it.quantity || 1})${it.customSpecification ? ` [${it.customSpecification}]` : ''}`).join(' ، ');
+
+      const subtotal = orderItems.reduce((sum, it) => sum + ((parseFloat(it.price) || 0) * (parseInt(it.quantity, 10) || 1)), 0);
+      const deliveryFee = parseFloat(o.deliveryFee) || 0;
+      const paymentFee = parseFloat(o.paymentFee) || 0;
+      const total = parseFloat(o.total) || (subtotal + deliveryFee + paymentFee);
+
+      totalRevenue += total;
+      totalItemsQuantity += orderItems.reduce((s, it) => s + (parseInt(it.quantity, 10) || 1), 0);
+
+      return [
+        orderNum,
+        orderDateStr,
+        custName,
+        custPhone,
+        st,
+        delType,
+        delAddr,
+        payMethod,
+        itemsCount,
+        itemsDetailStr,
+        subtotal,
+        deliveryFee,
+        paymentFee,
+        total,
+        o.cancelReason || o.notes || ''
+      ];
+    });
+
+    const summaryRow = [
+      isAr ? 'الإجمالي العام' : 'TOTALS',
+      '',
+      isAr ? `إجمالي الطلبات: ${orders.length}` : `Total Orders: ${orders.length}`,
+      '',
+      '',
+      '',
+      '',
+      '',
+      totalItemsQuantity,
+      '',
+      '',
+      '',
+      '',
+      totalRevenue,
+      ''
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet([
+      [isAr ? `تقرير جميع طلبات المتجر — شركة فولتك Voltech` : `Voltech Store Orders Report`],
+      [isAr ? `تاريخ التصدير: ${new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-US')}` : `Export Date: ${new Date().toLocaleDateString()}`],
+      [],
+      headers,
+      ...rows,
+      [],
+      summaryRow
+    ]);
+
+    ws['!cols'] = [
+      { wch: 16 }, // Order #
+      { wch: 20 }, // Date
+      { wch: 22 }, // Customer
+      { wch: 16 }, // Phone
+      { wch: 14 }, // Status
+      { wch: 20 }, // Delivery
+      { wch: 26 }, // Address
+      { wch: 18 }, // Payment
+      { wch: 12 }, // Items Count
+      { wch: 45 }, // Items Details
+      { wch: 18 }, // Subtotal
+      { wch: 16 }, // Delivery Fee
+      { wch: 16 }, // Payment Fee
+      { wch: 18 }, // Total
+      { wch: 25 }  // Reason
+    ];
+
+    XLSX.utils.book_append_sheet(wb, ws, isAr ? 'سجل الطلبات' : 'Orders History');
+    XLSX.writeFile(wb, fileName);
   };
 
   const handleReturnedOrder = async (order) => {
@@ -750,6 +984,15 @@ function AdminDashboard() {
         </div>
         {activeTab === 'products' && (
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button 
+              className="btn btn-secondary" 
+              onClick={handleExportProductsExcel}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(34, 197, 94, 0.15)', borderColor: 'rgba(34, 197, 94, 0.4)', color: '#4ade80' }}
+              title={isAr ? 'تصدير جدول إكسيل كامل لجميع المكونات' : 'Export all components to Excel'}
+            >
+              <FileSpreadsheet size={18} />
+              {isAr ? 'تصدير المكونات (Excel)' : 'Export Components (Excel)'}
+            </button>
             <button className="btn btn-secondary" onClick={handleGenerateSKUs} disabled={isGeneratingSKUs}>
               <BarcodeIcon size={18} />
               {isGeneratingSKUs ? (isAr ? 'جاري التوليد...' : 'Generating...') : (isAr ? 'توليد الباركود الناقص' : 'Generate Missing Barcodes')}
@@ -764,11 +1007,32 @@ function AdminDashboard() {
             </button>
           </div>
         )}
-        {activeTab === 'orders' && orders && orders.length > 0 && (
-          <button className="btn btn-danger" onClick={handleDeleteAllOrders}>
-            <Trash size={18} />
-            {isAr ? 'حذف جميع الطلبات' : 'Delete All Orders'}
-          </button>
+        {activeTab === 'orders' && (
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button 
+              className="btn btn-primary" 
+              onClick={() => setEditingOrder({ isNew: true, status: 'Pending', isDelivery: false, items: [] })}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Plus size={18} />
+              {isAr ? 'إضافة طلب جديد' : 'Add New Order'}
+            </button>
+            <button 
+              className="btn btn-secondary" 
+              onClick={handleExportOrdersExcel}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(34, 197, 94, 0.15)', borderColor: 'rgba(34, 197, 94, 0.4)', color: '#4ade80' }}
+              title={isAr ? 'تصدير جدول إكسيل كامل لجميع الطلبات' : 'Export all orders to Excel'}
+            >
+              <FileSpreadsheet size={18} />
+              {isAr ? 'تصدير الطلبات (Excel)' : 'Export Orders (Excel)'}
+            </button>
+            {orders && orders.length > 0 && (
+              <button className="btn btn-danger" onClick={handleDeleteAllOrders}>
+                <Trash size={18} />
+                {isAr ? 'حذف جميع الطلبات' : 'Delete All Orders'}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -1584,93 +1848,220 @@ function AdminDashboard() {
                       background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.05) 100%)',
                       border: '1px solid rgba(168, 85, 247, 0.25)'
                     }}>
-                      {/* Price + Cost Row */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginBottom: '14px' }}>
-                        {/* Total Price */}
-                        <div style={{ flex: '1 1 180px' }}>
-                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c084fc', textTransform: 'uppercase', marginBottom: '4px' }}>
-                            {isAr ? (isPriced ? 'السعر الكلي للمشروع' : 'تحديد سعر المشروع') : (isPriced ? 'Total Project Price' : 'Set Project Price')}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                              <input 
-                                type="number"
-                                min="0"
-                                step="1"
-                                placeholder={isPriced ? String(project.price) : (isAr ? "أدخل السعر" : "Enter price")}
-                                value={pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : (project.price || '')}
-                                onChange={(e) => setPricingInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
-                                className="form-input"
-                                style={{ width: '130px', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
-                              />
-                              <span style={{ position: 'absolute', right: '10px', color: '#a855f7', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
+                      {/* Match with Store Order Selector */}
+                      {(() => {
+                        const currentLinkedOrderId = projectLinkedOrders[project.id] !== undefined
+                          ? projectLinkedOrders[project.id]
+                          : (project.linkedOrderId || '');
+                        const linkedOrderObj = orders.find(o => o.id === currentLinkedOrderId);
+                        
+                        return (
+                          <div style={{
+                            marginBottom: '14px',
+                            padding: '10px 14px',
+                            borderRadius: '10px',
+                            background: 'rgba(0, 0, 0, 0.3)',
+                            border: '1px solid rgba(250, 204, 21, 0.25)'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#facc15', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+                                <ShoppingBag size={15} />
+                                {isAr ? 'ربط ومطابقة مكونات المشروع مع طلب من المتجر:' : 'Match Components with a Store Order:'}
+                              </label>
+                              {currentLinkedOrderId && (
+                                <span style={{ fontSize: '0.75rem', color: 'var(--volt-green)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  <Check size={13} />
+                                  {isAr ? 'تم مطابقة التكلفة مع الطلب' : 'Cost matched with order'}
+                                </span>
+                              )}
                             </div>
-                          </div>
-                        </div>
-
-                        {/* Project Component Cost (admin only) */}
-                        <div style={{ flex: '1 1 180px' }}>
-                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#facc15', textTransform: 'uppercase', marginBottom: '4px' }}>
-                            {isAr ? 'تكلفة المكونات' : 'Components Cost'}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                              <input 
-                                type="number"
-                                min="0"
-                                step="1"
-                                placeholder={project.projectCost ? String(project.projectCost) : (isAr ? "تكلفة المكونات" : "Cost")}
-                                value={costInputs[project.id] !== undefined ? costInputs[project.id] : (project.projectCost || '')}
-                                onChange={(e) => setCostInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                              <select
                                 className="form-input"
-                                style={{ width: '130px', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center', borderColor: 'rgba(234, 179, 8, 0.4)' }}
-                              />
-                              <span style={{ position: 'absolute', right: '10px', color: '#facc15', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
+                                style={{ flex: '1 1 260px', fontSize: '0.85rem', borderColor: currentLinkedOrderId ? 'rgba(126, 200, 67, 0.5)' : undefined }}
+                                value={currentLinkedOrderId}
+                                onChange={(e) => {
+                                  const ordId = e.target.value;
+                                  setProjectLinkedOrders(prev => ({ ...prev, [project.id]: ordId }));
+                                  if (ordId) {
+                                    const ord = orders.find(o => o.id === ordId);
+                                    if (ord) {
+                                      setCostInputs(prev => ({ ...prev, [project.id]: ord.total || 0 }));
+                                    }
+                                  }
+                                }}
+                              >
+                                <option value="">{isAr ? '-- اختياري: اختر طلباً من المتجر لتطابق المكونات وتكلفتها --' : '-- Choose a store order to match components cost --'}</option>
+                                {orders.filter(o => o.status !== 'Cancelled').map(o => (
+                                  <option key={o.id} value={o.id}>
+                                    #{o.orderNumber || o.id.slice(-6).toUpperCase()} — {o.customerName} — {o.total} {isAr ? 'ج.م' : 'EGP'} ({o.items?.length || 0} {isAr ? 'أصناف' : 'items'})
+                                  </option>
+                                ))}
+                              </select>
+                              {currentLinkedOrderId && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => {
+                                    setProjectLinkedOrders(prev => ({ ...prev, [project.id]: '' }));
+                                  }}
+                                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                                  title={isAr ? 'إلغاء ربط الطلب' : 'Unlink order'}
+                                >
+                                  <X size={13} /> {isAr ? 'فك الربط' : 'Unlink'}
+                                </button>
+                              )}
                             </div>
+                            {linkedOrderObj && (
+                              <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#fed7aa', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span>{isAr ? 'الطلب المرتبط:' : 'Linked:'} <strong>#{linkedOrderObj.orderNumber || linkedOrderObj.id.slice(-6).toUpperCase()}</strong></span>
+                                <span>•</span>
+                                <span>{isAr ? 'العميل:' : 'Customer:'} {linkedOrderObj.customerName}</span>
+                                <span>•</span>
+                                <span>{isAr ? 'إجمالي الطلب:' : 'Total:'} <strong>{linkedOrderObj.total} {isAr ? 'ج.م' : 'EGP'}</strong></span>
+                                <span>•</span>
+                                <span>{isAr ? 'الأصناف:' : 'Items:'} {(linkedOrderObj.items || []).map(it => it.name).join(', ')}</span>
+                              </div>
+                            )}
                           </div>
-                        </div>
+                        );
+                      })()}
 
-                        {/* Save Button */}
-                        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                          <button
-                            className="btn btn-primary"
-                            onClick={async () => {
-                              const priceVal = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
-                              const costVal = parseFloat(costInputs[project.id] !== undefined ? costInputs[project.id] : project.projectCost) || 0;
-                              const currentAssigned = partnerSelections[project.id] !== undefined 
-                                ? partnerSelections[project.id] 
-                                : (project.assignedPartnerIds || []);
-                              if (isNaN(priceVal) || priceVal <= 0) {
-                                alert(isAr ? "من فضلك أدخل سعر صحيح." : "Please enter a valid price in EGP.");
-                                return;
-                              }
-                              await updateProjectOrder(project.id, { 
-                                price: priceVal,
-                                projectCost: costVal,
-                                assignedPartnerIds: currentAssigned,
-                                pricePending: false, 
-                                status: project.status === 'Under Review' ? 'Priced' : project.status 
-                              });
-                              alert(isAr 
-                                ? `تم تسعير مشروع "${project.projectName}" بـ ${priceVal} ج.م!` 
-                                : `Project "${project.projectName}" priced at ${priceVal} EGP!`);
-                            }}
-                            style={{ padding: '8px 16px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7' }}
-                          >
-                            <DollarSign size={15} />
-                            {isAr ? 'حفظ' : 'Save Price'}
-                          </button>
-                        </div>
+                      {/* Price + Cost + Store Share Row */}
+                      {(() => {
+                        const currentPriceVal = pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : (project.price || '');
+                        const currentCostVal = costInputs[project.id] !== undefined ? costInputs[project.id] : (project.projectCost || '');
+                        const pNum = parseFloat(currentPriceVal) || 0;
+                        const cNum = parseFloat(currentCostVal) || 0;
+                        const calcProfit = Math.max(0, pNum - cNum);
+                        const defaultStoreShare = (calcProfit * 0.5).toFixed(0);
 
-                        {!isPriced && (
-                          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                            <span style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fef08a', padding: '4px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
-                              <Clock size={12} style={{ display: 'inline', marginInlineEnd: '4px' }} />
-                              {isAr ? 'بانتظار التسعير' : 'Awaiting Pricing'}
-                            </span>
+                        return (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '14px', alignItems: 'flex-end' }}>
+                            {/* Total Price */}
+                            <div style={{ flex: '1 1 150px' }}>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c084fc', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                {isAr ? (isPriced ? 'السعر الكلي للمشروع' : 'تحديد سعر المشروع') : (isPriced ? 'Total Project Price' : 'Set Project Price')}
+                              </div>
+                              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                <input 
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  placeholder={isPriced ? String(project.price) : (isAr ? "أدخل السعر" : "Enter price")}
+                                  value={currentPriceVal}
+                                  onChange={(e) => setPricingInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                                  className="form-input"
+                                  style={{ width: '100%', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center' }}
+                                />
+                                <span style={{ position: 'absolute', right: '10px', color: '#a855f7', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
+                              </div>
+                            </div>
+
+                            {/* Project Component Cost (from matched order or manual) */}
+                            <div style={{ flex: '1 1 150px' }}>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#facc15', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                {isAr ? 'تكلفة المكونات (المطابقة)' : 'Components Cost'}
+                              </div>
+                              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                <input 
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  placeholder={project.projectCost ? String(project.projectCost) : (isAr ? "تكلفة المكونات" : "Cost")}
+                                  value={currentCostVal}
+                                  onChange={(e) => setCostInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                                  className="form-input"
+                                  style={{ width: '100%', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center', borderColor: 'rgba(234, 179, 8, 0.4)' }}
+                                />
+                                <span style={{ position: 'absolute', right: '10px', color: '#facc15', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
+                              </div>
+                            </div>
+
+                            {/* Editable Store Share */}
+                            <div style={{ flex: '1 1 150px' }}>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                {isAr ? 'حصة المتجر (تعديل مباشر)' : 'Store Share (Editable)'}
+                              </div>
+                              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                <input 
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  placeholder={defaultStoreShare}
+                                  value={storeShareInputs[project.id] !== undefined ? storeShareInputs[project.id] : (project.storeShare !== undefined ? project.storeShare : '')}
+                                  onChange={(e) => setStoreShareInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                                  className="form-input"
+                                  style={{ width: '100%', paddingRight: '42px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center', borderColor: 'rgba(56, 189, 248, 0.4)' }}
+                                />
+                                <span style={{ position: 'absolute', right: '10px', color: '#38bdf8', fontSize: '0.85rem', fontWeight: 'bold' }}>{isAr ? 'ج.م' : 'EGP'}</span>
+                              </div>
+                            </div>
+
+                            {/* Save Button */}
+                            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                              <button
+                                className="btn btn-primary"
+                                onClick={async () => {
+                                  const priceVal = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
+                                  const costVal = parseFloat(costInputs[project.id] !== undefined ? costInputs[project.id] : project.projectCost) || 0;
+                                  
+                                  const currentLinkedOrderId = projectLinkedOrders[project.id] !== undefined
+                                    ? projectLinkedOrders[project.id]
+                                    : (project.linkedOrderId || null);
+                                  const linkedOrdObj = orders.find(o => o.id === currentLinkedOrderId);
+                                  const linkedOrderNumber = linkedOrdObj ? (linkedOrdObj.orderNumber || linkedOrdObj.id.slice(-6).toUpperCase()) : (project.linkedOrderNumber || null);
+
+                                  const calcProfit = Math.max(0, (priceVal || 0) - costVal);
+                                  const storeShareRaw = storeShareInputs[project.id] !== undefined 
+                                    ? storeShareInputs[project.id] 
+                                    : (project.storeShare !== undefined ? project.storeShare : '');
+                                  const storeShareVal = storeShareRaw !== '' && !isNaN(parseFloat(storeShareRaw)) 
+                                    ? parseFloat(storeShareRaw) 
+                                    : (calcProfit * 0.5);
+
+                                  const currentAssigned = partnerSelections[project.id] !== undefined 
+                                    ? partnerSelections[project.id] 
+                                    : (project.assignedPartnerIds || []);
+
+                                  if (isNaN(priceVal) || priceVal <= 0) {
+                                    alert(isAr ? "من فضلك أدخل سعر صحيح." : "Please enter a valid price in EGP.");
+                                    return;
+                                  }
+
+                                  await updateProjectOrder(project.id, { 
+                                    price: priceVal,
+                                    projectCost: costVal,
+                                    storeShare: storeShareVal,
+                                    linkedOrderId: currentLinkedOrderId || null,
+                                    linkedOrderNumber: linkedOrderNumber || null,
+                                    assignedPartnerIds: currentAssigned,
+                                    pricePending: false, 
+                                    status: project.status === 'Under Review' ? 'Priced' : project.status 
+                                  });
+
+                                  alert(isAr 
+                                    ? `تم تسعير مشروع "${project.projectName}" بـ ${priceVal} ج.م وحفظ حصة المتجر (${storeShareVal} ج.م)!` 
+                                    : `Project "${project.projectName}" priced at ${priceVal} EGP with store share (${storeShareVal} EGP)!`);
+                                }}
+                                style={{ padding: '8px 18px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7', height: '42px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                              >
+                                <DollarSign size={15} />
+                                {isAr ? 'حفظ التسعير والمطابقة' : 'Save Pricing'}
+                              </button>
+                            </div>
+
+                            {!isPriced && (
+                              <div style={{ display: 'flex', alignItems: 'center' }}>
+                                <span style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fef08a', padding: '6px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
+                                  <Clock size={12} style={{ display: 'inline', marginInlineEnd: '4px' }} />
+                                  {isAr ? 'بانتظار التسعير' : 'Awaiting Pricing'}
+                                </span>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
+                        );
+                      })()}
 
                       {/* Partner Assignment Selector */}
                       <div style={{
@@ -1740,9 +2131,11 @@ function AdminDashboard() {
                         const totalPrice = parseFloat(project.price) || 0;
                         const compCost = parseFloat(project.projectCost) || 0;
                         if (totalPrice > 0 && compCost > 0) {
-                          const extraProfit = totalPrice - compCost;
-                          const storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-                          const partnerShareTotal = extraProfit > 0 ? extraProfit * 0.5 : 0;
+                          const extraProfit = Math.max(0, totalPrice - compCost);
+                          const storeShare = project.storeShare !== undefined 
+                            ? parseFloat(project.storeShare) 
+                            : (extraProfit > 0 ? extraProfit * 0.5 : 0);
+                          const partnerShareTotal = Math.max(0, extraProfit - storeShare);
 
                           const activePartnerIds = partnerSelections[project.id] !== undefined 
                             ? partnerSelections[project.id] 
@@ -1766,7 +2159,10 @@ function AdminDashboard() {
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#c084fc' }}>{totalPrice.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
                                 </div>
                                 <div style={{ textAlign: 'center' }}>
-                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</div>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                    {isAr ? 'تكلفة المكونات' : 'Components Cost'}
+                                    {project.linkedOrderNumber && <span style={{ color: 'var(--volt-green)', display: 'block', fontSize: '0.68rem' }}>🔗 #{project.linkedOrderNumber}</span>}
+                                  </div>
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#facc15' }}>{compCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
                                 </div>
                                 <div style={{ textAlign: 'center' }}>
@@ -1774,11 +2170,11 @@ function AdminDashboard() {
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: extraProfit > 0 ? 'var(--volt-green)' : '#ff4d4d' }}>{extraProfit.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
                                 </div>
                                 <div style={{ textAlign: 'center' }}>
-                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</div>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة المتجر المحددة' : 'Store Share (Set)'}</div>
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#38bdf8' }}>{storeShare.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
                                 </div>
                                 <div style={{ textAlign: 'center' }}>
-                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة الشركاء (50%)' : 'Partners Share (50%)'}</div>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'حصة الشركاء' : 'Partners Share'}</div>
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fb923c' }}>{partnerShareTotal.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
                                 </div>
                               </div>
