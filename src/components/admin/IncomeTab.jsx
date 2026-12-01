@@ -294,7 +294,8 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Calculations for Project Orders
   let projectsRevenue = 0;
   let projectsCost = 0;
-  let unlinkedProjectsCost = 0;
+  let projectsRealGoodsCost = 0;
+  let unlinkedProjectsRealGoodsCost = 0;
   let projectsStoreShare = 0;
   let projectsPartnerShare = 0;
 
@@ -302,6 +303,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     const {
       rev,
       cost,
+      realGoodsCost,
       extraProfit,
       storeShare,
       partnerShareTotal,
@@ -312,8 +314,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
     projectsRevenue += rev;
     projectsCost += cost;
+    projectsRealGoodsCost += realGoodsCost;
     if (!(proj.linkedOrderId && monthOrderIds.has(proj.linkedOrderId))) {
-      unlinkedProjectsCost += cost;
+      unlinkedProjectsRealGoodsCost += realGoodsCost;
     }
     projectsStoreShare += storeShare;
     projectsPartnerShare += partnerShareTotal;
@@ -324,6 +327,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       customerName: proj.customerName,
       revenue: rev,
       cost,
+      realGoodsCost,
       extraProfit,
       storeShare,
       partnerShare: partnerShareTotal,
@@ -338,10 +342,10 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Total Additional Expenses
   const totalExpenses = monthExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
 
-  // Executive Totals — Cost of Goods counts real component cost only (no partner share, no double-count of linked orders),
+  // Executive Totals — Cost of Goods uses the project's REAL component cost (not total order cost, no partner share, no double-count of linked orders),
   // and Clear Net Profit directly adds store sales profit + projects store share - expenses.
   const totalGrossRevenue = storeItemsRevenue + projectsRevenue;
-  const totalGoodsCost = storeItemsCost + unlinkedProjectsCost;
+  const totalGoodsCost = storeItemsCost + unlinkedProjectsRealGoodsCost;
   const storeSalesProfit = storeItemsRevenue - storeItemsCost;
   const clearNetProfit = storeSalesProfit + projectsStoreShare - totalExpenses;
   const profitMarginPercent = totalGrossRevenue > 0 ? ((clearNetProfit / totalGrossRevenue) * 100) : 0;
@@ -419,11 +423,12 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         };
       });
 
-      let projRev = 0, projCost = 0, unlinkedProjCost = 0, projStoreShare = 0, projPartnerShare = 0;
+      let projRev = 0, projCost = 0, unlinkedProjRealCost = 0, projStoreShare = 0, projPartnerShare = 0;
       const projRows = mProjects.map(proj => {
         const {
           rev,
           cost,
+          realGoodsCost,
           storeShare,
           partnerShareTotal,
           assignedPartners,
@@ -436,7 +441,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         projRev += rev;
         projCost += cost;
         if (!(proj.linkedOrderId && mOrderIds.has(proj.linkedOrderId))) {
-          unlinkedProjCost += cost;
+          unlinkedProjRealCost += realGoodsCost;
         }
         projStoreShare += storeShare;
         projPartnerShare += partnerShareTotal;
@@ -456,7 +461,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
       const totalExp = mExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
       const grossRev = storeRev + projRev;
-      const goodsCost = storeCost + unlinkedProjCost;
+      const goodsCost = storeCost + unlinkedProjRealCost;
       const netProfit = (storeRev - storeCost) + projStoreShare - totalExp;
       const margin = grossRev > 0 ? (netProfit / grossRev) * 100 : 0;
 
@@ -801,10 +806,10 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
           </div>
           <div style={{ textAlign: 'center', padding: '10px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
-              {isAr ? 'تكلفة المكونات' : 'Components Cost'}
+              {isAr ? 'التكلفة الحقيقية للمكونات' : 'Components Real Cost'}
             </div>
             <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#facc15' }}>
-              {projectsCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
+              {projectsRealGoodsCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}
             </div>
           </div>
           <div style={{ textAlign: 'center', padding: '10px' }}>
@@ -1057,7 +1062,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                   <th>{isAr ? 'اسم المشروع' : 'Project Name'}</th>
                   <th>{isAr ? 'العميل' : 'Client'}</th>
                   <th>{isAr ? 'السعر الكلي' : 'Total Price'}</th>
-                  <th>{isAr ? 'تكلفة المكونات' : 'Components Cost'}</th>
+                  <th>{isAr ? 'إجمالي الطلب / التكلفة' : 'Order / Project Cost'}</th>
                   <th>{isAr ? 'حصة المتجر (50%)' : 'Store Share (50%)'}</th>
                   <th>{isAr ? 'حصة الشركاء (50%) والمستفيدين' : 'Partner Share (50%) & Assignees'}</th>
                 </tr>
@@ -1071,7 +1076,14 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
                     <td style={{ fontWeight: 700 }}>{pr.projectName}</td>
                     <td>{pr.customerName}</td>
                     <td style={{ fontWeight: 700, color: 'var(--volt-green)' }}>{pr.revenue.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
-                    <td style={{ color: '#facc15' }}>{pr.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
+                    <td style={{ color: '#facc15' }}>
+                      <div>{pr.cost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</div>
+                      {Math.abs(pr.realGoodsCost - pr.cost) >= 0.01 && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          {isAr ? 'التكلفة الحقيقية:' : 'Real Cost:'} {pr.realGoodsCost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+                        </div>
+                      )}
+                    </td>
                     <td style={{ color: '#38bdf8', fontWeight: 700 }}>{pr.storeShare.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</td>
                     <td>
                       <div style={{ color: '#fb923c', fontWeight: 800 }}>

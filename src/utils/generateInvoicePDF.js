@@ -199,6 +199,10 @@ export const generateInvoicePDF = (order) => {
   
   let currentY = finalY + 12;
   const itemsTotal = items.reduce((sum, item) => sum + ((Number(item.price) || 0) * (Number(item.quantity) || 1)), 0);
+  const discountPct = Number(order.discountPercent) || 0;
+  const discountAmt = discountPct > 0
+    ? Math.round(itemsTotal * (discountPct / 100) * 100) / 100
+    : (Number(order.discountAmount) || 0);
   
   doc.setFontSize(9);
   doc.setTextColor(100, 100, 100);
@@ -208,6 +212,17 @@ export const generateInvoicePDF = (order) => {
   doc.text('Subtotal:', pageWidth - 80, currentY);
   doc.text(`EGP ${itemsTotal.toFixed(2)}`, pageWidth - 14, currentY, { align: 'right' });
   currentY += 7;
+
+  // Discount row (if any)
+  if (discountPct > 0 || discountAmt > 0) {
+    doc.setTextColor(220, 60, 40);
+    doc.setFont('helvetica', 'bold');
+    doc.text(discountPct > 0 ? `Discount (${discountPct}% Off):` : 'Discount:', pageWidth - 80, currentY);
+    doc.text(`-EGP ${discountAmt.toFixed(2)}`, pageWidth - 14, currentY, { align: 'right' });
+    doc.setTextColor(100, 100, 100);
+    doc.setFont('helvetica', 'normal');
+    currentY += 7;
+  }
   
   // Delivery Fee row
   if (order.isDelivery && order.deliveryFee !== undefined) {
@@ -402,6 +417,33 @@ export const generateProjectInvoicePDF = (projectOrder) => {
   // Total / Price Box
   let currentY = finalY + 14;
   const isPriced = projectOrder.price && Number(projectOrder.price) > 0;
+  const prjDiscountPct = Number(projectOrder.discountPercent) || 0;
+  const prjFinalPrice = Number(projectOrder.price) || 0;
+  const prjBasePrice =
+    projectOrder.basePrice !== undefined && projectOrder.basePrice !== null && projectOrder.basePrice !== ''
+      ? Number(projectOrder.basePrice)
+      : (prjDiscountPct > 0 && prjDiscountPct < 100
+          ? Math.round((prjFinalPrice / (1 - prjDiscountPct / 100)) * 100) / 100
+          : prjFinalPrice);
+  const prjDiscountAmt =
+    projectOrder.discountAmount !== undefined && projectOrder.discountAmount !== null
+      ? Number(projectOrder.discountAmount)
+      : Math.max(0, Math.round((prjBasePrice - prjFinalPrice) * 100) / 100);
+
+  if (isPriced && (prjDiscountPct > 0 || prjDiscountAmt > 0)) {
+    doc.setFontSize(9);
+    doc.setTextColor(100, 100, 100);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Original Price:', pageWidth - 110, currentY);
+    doc.text(`EGP ${prjBasePrice.toFixed(2)}`, pageWidth - 14, currentY, { align: 'right' });
+    currentY += 7;
+
+    doc.setTextColor(220, 60, 40);
+    doc.setFont('helvetica', 'bold');
+    doc.text(prjDiscountPct > 0 ? `Discount (${prjDiscountPct}% Off):` : 'Discount:', pageWidth - 110, currentY);
+    doc.text(`-EGP ${prjDiscountAmt.toFixed(2)}`, pageWidth - 14, currentY, { align: 'right' });
+    currentY += 9;
+  }
   
   doc.setFillColor(...green);
   doc.roundedRect(pageWidth - 110, currentY, 96, 18, 3, 3, 'F');
@@ -412,7 +454,7 @@ export const generateProjectInvoicePDF = (projectOrder) => {
   
   doc.setFontSize(13);
   if (isPriced) {
-    doc.text(`EGP ${Number(projectOrder.price).toFixed(2)}`, pageWidth - 104, currentY + 14);
+    doc.text(`EGP ${prjFinalPrice.toFixed(2)}`, pageWidth - 104, currentY + 14);
   } else {
     doc.setFontSize(9);
     doc.text('PRICE PENDING (Will inform soon)', pageWidth - 104, currentY + 14);

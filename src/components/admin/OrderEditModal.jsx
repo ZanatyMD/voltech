@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { X, Save, Plus, Trash2, Package, Truck, DollarSign, User, Phone, Search, Cpu, Check, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { clampDiscountPercent } from '../../utils/costCalculator';
 import './OrderEditModal.css';
 
 function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
@@ -19,6 +20,7 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
   
   const [paymentMethod, setPaymentMethod] = useState(order?.paymentMethod || 'cash');
   const [paymentFee, setPaymentFee] = useState(order?.paymentFee || 0);
+  const [discountPercent, setDiscountPercent] = useState(order?.discountPercent !== undefined && order?.discountPercent !== null ? String(order.discountPercent) : '');
 
   const [items, setItems] = useState(() => (order?.items || []).map(item => ({ ...item })));
 
@@ -139,9 +141,12 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
 
   // Calculations
   const itemsSubtotal = items.reduce((sum, item) => sum + ((parseFloat(item.price) || 0) * (parseInt(item.quantity, 10) || 1)), 0);
+  const discountPctVal = clampDiscountPercent(discountPercent);
+  const discountAmountVal = Math.round(itemsSubtotal * (discountPctVal / 100) * 100) / 100;
+  const discountedItemsTotal = Math.max(0, itemsSubtotal - discountAmountVal);
   const deliveryFeeVal = isDelivery ? (parseFloat(deliveryFee) || 0) : 0;
   const paymentFeeVal = parseFloat(paymentFee) || 0;
-  const calculatedTotal = itemsSubtotal + deliveryFeeVal + paymentFeeVal;
+  const calculatedTotal = discountedItemsTotal + deliveryFeeVal + paymentFeeVal;
 
   const [customTotal, setCustomTotal] = useState(order?.total !== undefined ? order.total : calculatedTotal);
   const [useCustomTotal, setUseCustomTotal] = useState(false);
@@ -166,6 +171,9 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
       deliveryFee: deliveryFeeVal,
       paymentMethod,
       paymentFee: paymentFeeVal,
+      discountPercent: discountPctVal,
+      discountAmount: discountAmountVal,
+      itemsSubtotal,
       items,
       total: finalOrderTotal,
       updatedAt: new Date().toISOString()
@@ -621,11 +629,42 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
 
           {/* Totals & Overrides */}
           <div className="form-section totals-section">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+              <label className="form-label" style={{ margin: 0, color: '#fb923c', fontWeight: 700 }}>
+                {isAr ? 'نسبة الخصم (% Off):' : 'Discount (% Off):'}
+              </label>
+              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="100"
+                  className="form-input"
+                  placeholder="0"
+                  value={discountPercent}
+                  onChange={(e) => setDiscountPercent(e.target.value)}
+                  style={{ width: '100px', paddingRight: '26px', fontWeight: 'bold', borderColor: 'rgba(251, 146, 60, 0.4)' }}
+                />
+                <span style={{ position: 'absolute', right: '8px', color: '#fb923c', fontWeight: 700 }}>%</span>
+              </div>
+              {discountPctVal > 0 && (
+                <span style={{ fontSize: '0.82rem', color: '#fb923c', fontWeight: 700 }}>
+                  -{discountAmountVal.toFixed(2)} {isAr ? 'ج.م' : 'EGP'} ({discountPctVal}% Off)
+                </span>
+              )}
+            </div>
+
             <div className="totals-summary-box">
               <div className="summary-line">
                 <span>{isAr ? 'مجموع الأصناف:' : 'Items Subtotal:'}</span>
                 <span>{itemsSubtotal.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</span>
               </div>
+              {discountPctVal > 0 && (
+                <div className="summary-line" style={{ color: '#fb923c', fontWeight: 700 }}>
+                  <span>{isAr ? `الخصم (${discountPctVal}%):` : `Discount (${discountPctVal}% Off):`}</span>
+                  <span>-{discountAmountVal.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</span>
+                </div>
+              )}
               {isDelivery && deliveryFeeVal > 0 && (
                 <div className="summary-line">
                   <span>{isAr ? 'مصاريف التوصيل:' : 'Shipping Fee:'}</span>

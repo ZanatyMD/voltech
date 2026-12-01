@@ -15,9 +15,10 @@ import { AmiriFont } from '../assets/AmiriFont';
 import { smartSearch } from '../utils/search';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import {
+  clampDiscountPercent,
   getItemRealCost,
   getOrderFinancials,
-  getProjectEffectiveCost,
+  getProjectMatchedCost,
   getProjectFinancials,
 } from '../utils/costCalculator';
 import IncomeTab from '../components/admin/IncomeTab';
@@ -56,6 +57,8 @@ function AdminDashboard() {
   const [costInputs, setCostInputs] = useState({});
   const [storeShareInputs, setStoreShareInputs] = useState({});
   const [projectLinkedOrders, setProjectLinkedOrders] = useState({});
+  const [projectDiscountInputs, setProjectDiscountInputs] = useState({});
+  const [orderDiscountInputs, setOrderDiscountInputs] = useState({});
   const [partnerSelections, setPartnerSelections] = useState({});
   const [partnersList, setPartnersList] = useState([]);
 
@@ -595,9 +598,10 @@ function AdminDashboard() {
       return;
     }
     
-    // Calculate new total: sum of items + delivery fee
-    const itemsTotal = order.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    const newTotal = itemsTotal + fee;
+    // Calculate new total: discounted items revenue + delivery fee + payment fee
+    const { itemsRevenue } = getOrderFinancials(order, products);
+    const paymentFeeVal = parseFloat(order.paymentFee) || 0;
+    const newTotal = itemsRevenue + fee + paymentFeeVal;
 
     try {
       await updateOrder(order.id, { 
@@ -609,6 +613,39 @@ function AdminDashboard() {
     } catch (e) {
       console.error("Failed to update shipping fee", e);
       alert("Failed to update shipping fee.");
+    }
+  };
+
+  const handleApplyOrderDiscount = async (order) => {
+    const rawPct = orderDiscountInputs[order.id] !== undefined
+      ? orderDiscountInputs[order.id]
+      : (order.discountPercent || 0);
+    const pct = clampDiscountPercent(rawPct);
+    const itemsSubtotal = (order.items || []).reduce(
+      (sum, item) => sum + ((parseFloat(item.price) || 0) * (parseInt(item.quantity, 10) || 1)),
+      0
+    );
+    const discountAmount = Math.round(itemsSubtotal * (pct / 100) * 100) / 100;
+    const discountedItemsTotal = Math.max(0, itemsSubtotal - discountAmount);
+    const deliveryFeeVal = order.isDelivery ? (parseFloat(order.deliveryFee) || 0) : 0;
+    const paymentFeeVal = parseFloat(order.paymentFee) || 0;
+    const newTotal = Math.round((discountedItemsTotal + deliveryFeeVal + paymentFeeVal) * 100) / 100;
+
+    try {
+      await updateOrder(order.id, {
+        discountPercent: pct,
+        discountAmount,
+        itemsSubtotal,
+        total: newTotal,
+      });
+      alert(
+        isAr
+          ? (pct > 0 ? `تم تطبيق خصم ${pct}% على الطلب! الإجمالي الجديد: ${newTotal.toFixed(2)} ج.م` : `تم إلغاء الخصم. الإجمالي: ${newTotal.toFixed(2)} ج.م`)
+          : (pct > 0 ? `Applied ${pct}% discount! New order total: EGP ${newTotal.toFixed(2)}` : `Discount cleared. Order total: EGP ${newTotal.toFixed(2)}`)
+      );
+    } catch (e) {
+      console.error("Failed to apply order discount:", e);
+      alert(isAr ? "فشل تحديث الخصم." : "Failed to apply discount.");
     }
   };
 
@@ -1418,7 +1455,10 @@ function AdminDashboard() {
                 return num.includes(orderSearch.trim().toUpperCase());
               })
               .map(order => {
-                const { realCost: orderRealCost, realProfit: orderRealProfit } = getOrderFinancials(order, products);
+                const { realCost: orderRealCost, realProfit: orderRealProfit, discountPercent: orderDiscPct, discountAmount: orderDiscAmt } = getOrderFinancials(order, products);
+                const orderDiscInputVal = orderDiscountInputs[order.id] !== undefined
+                  ? orderDiscountInputs[order.id]
+                  : (order.discountPercent ? String(order.discountPercent) : '');
                 return (
               <div className={`order-card ${order.status.toLowerCase()}`} key={order.id}>
                 <div className="order-card-header">
@@ -1594,8 +1634,51 @@ function AdminDashboard() {
                         <span className="order-item-price">EGP {order.deliveryFee.toFixed(2)}</span>
                       </div>
                     )}
+                    {orderDiscPct > 0 && (
+                      <div className="order-item-row" style={{ color: '#fb923c', fontWeight: 700 }}>
+                        <span className="order-item-name">{isAr ? `خصم (${orderDiscPct}%):` : `Discount (${orderDiscPct}% Off)`}</span>
+                        <span className="order-item-qty"></span>
+                        <span className="order-item-price">-EGP {orderDiscAmt.toFixed(2)}</span>
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {/* Order % Off Discount Bar */}
+                <div className="order-card-discount-bar">
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fb923c' }}>
+                    {isAr ? 'خصم (% Off):' : 'Discount (% Off):'}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto' }}>
+                    {orderDiscPct > 0 && (
+                      <span className="order-discount-badge">
+                        {orderDiscPct}% Off (-EGP {orderDiscAmt.toFixed(2)})
+                      </span>
+                    )}
+                    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        placeholder="0"
+                        value={orderDiscInputVal}
+                        onChange={(e) => setOrderDiscountInputs(prev => ({ ...prev, [order.id]: e.target.value }))}
+                        className="form-input"
+                        style={{ width: '68px', padding: '4px 20px 4px 8px', fontSize: '0.82rem', textAlign: 'center', borderColor: 'rgba(251, 146, 60, 0.4)' }}
+                      />
+                      <span style={{ position: 'absolute', right: '6px', fontSize: '0.75rem', color: '#fb923c', fontWeight: 700 }}>%</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="order-action-btn"
+                      onClick={() => handleApplyOrderDiscount(order)}
+                      style={{ padding: '4px 10px', background: 'rgba(251, 146, 60, 0.2)', color: '#fed7aa', border: '1px solid rgba(251, 146, 60, 0.4)' }}
+                    >
+                      {isAr ? 'تطبيق' : 'Apply'}
+                    </button>
+                  </div>
+                </div>
 
                 <div className="order-card-actions">
                   <div style={{ width: '100%', marginBottom: '12px', paddingBottom: '12px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1911,7 +1994,7 @@ function AdminDashboard() {
                               {currentLinkedOrderId && (
                                 <span style={{ fontSize: '0.75rem', color: 'var(--volt-green)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                   <Check size={13} />
-                                  {isAr ? 'تم مطابقة التكلفة الحقيقية للمكونات مع الطلب' : 'Component real cost matched with order'}
+                                  {isAr ? 'تم مطابقة إجمالي الطلب مع المشروع' : 'Matched with total order cost'}
                                 </span>
                               )}
                             </div>
@@ -1926,21 +2009,17 @@ function AdminDashboard() {
                                   if (ordId) {
                                     const ord = orders.find(o => o.id === ordId);
                                     if (ord) {
-                                      const { realCost } = getOrderFinancials(ord, products);
-                                      setCostInputs(prev => ({ ...prev, [project.id]: Number(realCost.toFixed(2)) }));
+                                      setCostInputs(prev => ({ ...prev, [project.id]: ord.total || 0 }));
                                     }
                                   }
                                 }}
                               >
-                                <option value="">{isAr ? '-- اختياري: اختر طلباً من المتجر لتطابق التكلفة الحقيقية للمكونات --' : '-- Choose a store order to match components real cost --'}</option>
-                                {orders.filter(o => o.status !== 'Cancelled').map(o => {
-                                  const { realCost } = getOrderFinancials(o, products);
-                                  return (
-                                    <option key={o.id} value={o.id}>
-                                      #{o.orderNumber || o.id.slice(-6).toUpperCase()} — {o.customerName} — {isAr ? 'التكلفة الحقيقية:' : 'Real Cost:'} {realCost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'} ({isAr ? 'سعر الطلب:' : 'Order Total:'} {o.total} {isAr ? 'ج.م' : 'EGP'})
-                                    </option>
-                                  );
-                                })}
+                                <option value="">{isAr ? '-- اختياري: اختر طلباً من المتجر لمطابقة إجمالي الطلب --' : '-- Choose a store order to match total order cost --'}</option>
+                                {orders.filter(o => o.status !== 'Cancelled').map(o => (
+                                  <option key={o.id} value={o.id}>
+                                    #{o.orderNumber || o.id.slice(-6).toUpperCase()} — {o.customerName} — {isAr ? 'إجمالي الطلب:' : 'Order Total:'} {o.total} {isAr ? 'ج.م' : 'EGP'} ({o.items?.length || 0} {isAr ? 'أصناف' : 'items'})
+                                  </option>
+                                ))}
                               </select>
                               {currentLinkedOrderId && (
                                 <button
@@ -1962,9 +2041,9 @@ function AdminDashboard() {
                                 <span>•</span>
                                 <span>{isAr ? 'العميل:' : 'Customer:'} {linkedOrderObj.customerName}</span>
                                 <span>•</span>
-                                <span>{isAr ? 'التكلفة الحقيقية للمكونات:' : 'Components Real Cost:'} <strong style={{ color: '#facc15' }}>{linkedOrderRealCost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</strong></span>
+                                <span>{isAr ? 'إجمالي الطلب:' : 'Order Total:'} <strong style={{ color: '#facc15' }}>{linkedOrderObj.total} {isAr ? 'ج.م' : 'EGP'}</strong></span>
                                 <span>•</span>
-                                <span>{isAr ? 'إجمالي بيع الطلب:' : 'Order Total:'} <strong>{linkedOrderObj.total} {isAr ? 'ج.م' : 'EGP'}</strong></span>
+                                <span>{isAr ? 'التكلفة الحقيقية (للدخل):' : 'Real Cost (for Income):'} <strong>{linkedOrderRealCost.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</strong></span>
                                 <span>•</span>
                                 <span>{isAr ? 'الأصناف:' : 'Items:'} {(linkedOrderObj.items || []).map(it => it.name).join(', ')}</span>
                               </div>
@@ -1973,16 +2052,25 @@ function AdminDashboard() {
                         );
                       })()}
 
-                      {/* Price + Cost + Store Share Row */}
+                      {/* Price + % Off + Total Order Cost + Store Share Row */}
                       {(() => {
-                        const effectiveSavedCost = getProjectEffectiveCost(project, orders, products);
-                        const currentPriceVal = pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : (project.price || '');
+                        const effectiveMatchedCost = getProjectMatchedCost(project, orders);
+                        const initialBasePrice = project.basePrice !== undefined && project.basePrice !== null && project.basePrice !== ''
+                          ? project.basePrice
+                          : (project.price || '');
+                        const currentPriceVal = pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : initialBasePrice;
+                        const currentDiscountVal = projectDiscountInputs[project.id] !== undefined
+                          ? projectDiscountInputs[project.id]
+                          : (project.discountPercent !== undefined && project.discountPercent !== null && project.discountPercent !== 0 ? String(project.discountPercent) : '');
                         const currentCostVal = costInputs[project.id] !== undefined
                           ? costInputs[project.id]
-                          : (effectiveSavedCost > 0 ? Number(effectiveSavedCost.toFixed(2)) : (project.projectCost || ''));
-                        const pNum = parseFloat(currentPriceVal) || 0;
+                          : (project.projectCost !== undefined && project.projectCost !== '' ? project.projectCost : (effectiveMatchedCost > 0 ? effectiveMatchedCost : ''));
+                        const baseNum = parseFloat(currentPriceVal) || 0;
+                        const discPct = clampDiscountPercent(currentDiscountVal);
+                        const discAmt = Math.round(baseNum * (discPct / 100) * 100) / 100;
+                        const finalPriceNum = Math.max(0, Math.round((baseNum - discAmt) * 100) / 100);
                         const cNum = parseFloat(currentCostVal) || 0;
-                        const calcProfit = Math.max(0, pNum - cNum);
+                        const calcProfit = Math.max(0, finalPriceNum - cNum);
                         const defaultStoreShare = (calcProfit * 0.5).toFixed(0);
 
                         return (
@@ -1997,7 +2085,7 @@ function AdminDashboard() {
                                   type="number"
                                   min="0"
                                   step="1"
-                                  placeholder={isPriced ? String(project.price) : (isAr ? "أدخل السعر" : "Enter price")}
+                                  placeholder={isPriced ? String(initialBasePrice) : (isAr ? "أدخل السعر" : "Enter price")}
                                   value={currentPriceVal}
                                   onChange={(e) => setPricingInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
                                   className="form-input"
@@ -2007,17 +2095,43 @@ function AdminDashboard() {
                               </div>
                             </div>
 
-                            {/* Project Component Cost (from matched order or manual) */}
+                            {/* Project % Off Discount */}
+                            <div style={{ flex: '0 1 130px' }}>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fb923c', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                {isAr ? 'خصم (% Off)' : 'Discount (% Off)'}
+                              </div>
+                              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                <input 
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="0.1"
+                                  placeholder="0"
+                                  value={currentDiscountVal}
+                                  onChange={(e) => setProjectDiscountInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
+                                  className="form-input"
+                                  style={{ width: '100%', paddingRight: '30px', fontWeight: 'bold', fontSize: '1.05rem', textAlign: 'center', borderColor: 'rgba(251, 146, 60, 0.4)' }}
+                                />
+                                <span style={{ position: 'absolute', right: '10px', color: '#fb923c', fontSize: '0.9rem', fontWeight: 'bold' }}>%</span>
+                              </div>
+                              {discPct > 0 && baseNum > 0 && (
+                                <div style={{ fontSize: '0.72rem', color: 'var(--volt-green)', fontWeight: 700, marginTop: '3px', textAlign: 'center' }}>
+                                  {isAr ? `بعد الخصم: ${finalPriceNum.toFixed(2)} ج.م` : `After ${discPct}% off: EGP ${finalPriceNum.toFixed(2)}`}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Project Order / Cost (from matched order total or manual) */}
                             <div style={{ flex: '1 1 150px' }}>
                               <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#facc15', textTransform: 'uppercase', marginBottom: '4px' }}>
-                                {isAr ? 'تكلفة المكونات (المطابقة)' : 'Components Cost'}
+                                {isAr ? 'إجمالي الطلب / تكلفة المشروع' : 'Total Order / Project Cost'}
                               </div>
                               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                                 <input 
                                   type="number"
                                   min="0"
                                   step="1"
-                                  placeholder={project.projectCost ? String(project.projectCost) : (isAr ? "تكلفة المكونات" : "Cost")}
+                                  placeholder={project.projectCost ? String(project.projectCost) : (isAr ? "إجمالي الطلب" : "Order cost")}
                                   value={currentCostVal}
                                   onChange={(e) => setCostInputs(prev => ({ ...prev, [project.id]: e.target.value }))}
                                   className="form-input"
@@ -2052,12 +2166,11 @@ function AdminDashboard() {
                               <button
                                 className="btn btn-primary"
                                 onClick={async () => {
-                                  const priceVal = parseFloat(pricingInputs[project.id] !== undefined ? pricingInputs[project.id] : project.price);
-                                  const costVal = parseFloat(
-                                    costInputs[project.id] !== undefined
-                                      ? costInputs[project.id]
-                                      : getProjectEffectiveCost(project, orders, products)
-                                  ) || 0;
+                                  const rawBasePrice = parseFloat(currentPriceVal);
+                                  const pctVal = clampDiscountPercent(currentDiscountVal);
+                                  const discountAmtVal = Math.round(rawBasePrice * (pctVal / 100) * 100) / 100;
+                                  const priceVal = Math.max(0, Math.round((rawBasePrice - discountAmtVal) * 100) / 100);
+                                  const costVal = parseFloat(currentCostVal) || 0;
                                   
                                   const currentLinkedOrderId = projectLinkedOrders[project.id] !== undefined
                                     ? projectLinkedOrders[project.id]
@@ -2077,12 +2190,15 @@ function AdminDashboard() {
                                     ? partnerSelections[project.id] 
                                     : (project.assignedPartnerIds || []);
 
-                                  if (isNaN(priceVal) || priceVal <= 0) {
+                                  if (isNaN(rawBasePrice) || rawBasePrice <= 0) {
                                     alert(isAr ? "من فضلك أدخل سعر صحيح." : "Please enter a valid price in EGP.");
                                     return;
                                   }
 
                                   await updateProjectOrder(project.id, { 
+                                    basePrice: rawBasePrice,
+                                    discountPercent: pctVal,
+                                    discountAmount: discountAmtVal,
                                     price: priceVal,
                                     projectCost: costVal,
                                     storeShare: storeShareVal,
@@ -2096,8 +2212,8 @@ function AdminDashboard() {
                                   });
 
                                   alert(isAr 
-                                    ? `تم تسعير مشروع "${project.projectName}" بـ ${priceVal} ج.م وحفظ حصة المتجر (${storeShareVal} ج.م)!` 
-                                    : `Project "${project.projectName}" priced at ${priceVal} EGP with store share (${storeShareVal} EGP)!`);
+                                    ? `تم تسعير مشروع "${project.projectName}" بـ ${priceVal} ج.م${pctVal > 0 ? ` (بعد خصم ${pctVal}%)` : ''} وحفظ حصة المتجر (${storeShareVal} ج.م)!` 
+                                    : `Project "${project.projectName}" priced at ${priceVal} EGP${pctVal > 0 ? ` (after ${pctVal}% off)` : ''} with store share (${storeShareVal} EGP)!`);
                                 }}
                                 style={{ padding: '8px 18px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7', height: '42px', display: 'flex', alignItems: 'center', gap: '6px' }}
                               >
@@ -2185,6 +2301,8 @@ function AdminDashboard() {
                       {(() => {
                         const {
                           rev: totalPrice,
+                          basePrice,
+                          discountPercent: projDiscPct,
                           cost: compCost,
                           extraProfit,
                           storeShare,
@@ -2211,10 +2329,15 @@ function AdminDashboard() {
                                 <div style={{ textAlign: 'center' }}>
                                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>{isAr ? 'السعر الكلي' : 'Total Price'}</div>
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#c084fc' }}>{totalPrice.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>
+                                  {projDiscPct > 0 && (
+                                    <div style={{ fontSize: '0.68rem', color: '#fb923c', fontWeight: 700 }}>
+                                      {projDiscPct}% Off ({isAr ? 'من' : 'from'} {basePrice.toFixed(0)})
+                                    </div>
+                                  )}
                                 </div>
                                 <div style={{ textAlign: 'center' }}>
                                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                    {isAr ? 'تكلفة المكونات' : 'Components Cost'}
+                                    {isAr ? 'إجمالي الطلب / التكلفة' : 'Total Order Cost'}
                                     {project.linkedOrderNumber && <span style={{ color: 'var(--volt-green)', display: 'block', fontSize: '0.68rem' }}>🔗 #{project.linkedOrderNumber}</span>}
                                   </div>
                                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#facc15' }}>{compCost.toFixed(0)} {isAr ? 'ج.م' : 'EGP'}</div>

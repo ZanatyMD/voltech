@@ -151,6 +151,13 @@ export default function UserDashboard() {
             <span className="preview-price">{t.egp} {(item.price * item.quantity).toFixed(2)}</span>
           </div>
         ))}
+        {Number(order.discountPercent) > 0 && (
+          <div className="preview-item shipping-item" style={{ borderTop: '1px solid var(--border-color)', marginTop: '4px', paddingTop: '4px', color: '#fb923c', fontWeight: 700 }}>
+            <span className="preview-name">{isAr ? `خصم (${order.discountPercent}%):` : `Discount (${order.discountPercent}% Off)`}</span>
+            <span className="preview-qty"></span>
+            <span className="preview-price">-{t.egp} {(Number(order.discountAmount) || 0).toFixed(2)}</span>
+          </div>
+        )}
         {order.deliveryFee !== undefined && order.deliveryFee > 0 && (
           <div className="preview-item shipping-item" style={{ borderTop: '1px solid var(--border-color)', marginTop: '4px', paddingTop: '4px' }}>
             <span className="preview-name">{t.cart_shipping_fee} {order.deliveryZone ? `(${order.deliveryZone})` : ''}</span>
@@ -298,8 +305,23 @@ export default function UserDashboard() {
               {isAr ? 'سعر وتكلفة المشروع:' : 'Project Price:'}
             </div>
             {isPriced ? (
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#ffffff' }}>
-                {t.egp} {Number(project.price).toFixed(2)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#ffffff' }}>
+                  {t.egp} {Number(project.price).toFixed(2)}
+                </div>
+                {Number(project.discountPercent) > 0 && (
+                  <span style={{
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    background: 'rgba(251, 146, 60, 0.2)',
+                    color: '#fb923c',
+                    border: '1px solid rgba(251, 146, 60, 0.35)'
+                  }}>
+                    {project.discountPercent}% Off {project.basePrice ? `(${t.egp} ${Number(project.basePrice).toFixed(2)})` : ''}
+                  </span>
+                )}
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fef08a', fontSize: '0.92rem', fontWeight: 600, marginTop: '2px' }}>

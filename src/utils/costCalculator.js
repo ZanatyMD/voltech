@@ -1,11 +1,17 @@
 /**
- * Shared cost and profit calculation helpers for orders, products, and projects.
+ * Shared cost, discount, and profit calculation helpers for orders, products, and projects.
  */
 
 function parseNumeric(val) {
   if (val === undefined || val === null || val === '') return null;
   const num = parseFloat(val);
   return Number.isNaN(num) ? null : num;
+}
+
+export function clampDiscountPercent(val) {
+  const num = parseFloat(val);
+  if (Number.isNaN(num) || num <= 0) return 0;
+  return Math.min(100, num);
 }
 
 /**
@@ -90,20 +96,30 @@ export function getItemRealCost(item, products = []) {
 }
 
 /**
- * Computes items revenue, real component cost, and real profit for an order.
+ * Computes items subtotal, discount, discounted items revenue, real component cost, and real profit for an order.
  */
 export function getOrderFinancials(order, products = []) {
-  let itemsRevenue = 0;
+  let itemsSubtotal = 0;
   let realCost = 0;
 
   (order?.items || []).forEach((it) => {
     const price = parseFloat(it.price) || 0;
     const qty = parseInt(it.quantity, 10) || 1;
-    itemsRevenue += price * qty;
+    itemsSubtotal += price * qty;
     realCost += getItemRealCost(it, products);
   });
 
+  const discountPercent = clampDiscountPercent(order?.discountPercent);
+  const discountAmount =
+    discountPercent > 0
+      ? Math.round(itemsSubtotal * (discountPercent / 100) * 100) / 100
+      : (parseFloat(order?.discountAmount) || 0);
+  const itemsRevenue = Math.max(0, itemsSubtotal - discountAmount);
+
   return {
+    itemsSubtotal,
+    discountPercent,
+    discountAmount,
     itemsRevenue,
     realCost,
     realProfit: itemsRevenue - realCost,
@@ -129,35 +145,35 @@ export function getProjectAccountingDate(proj) {
 }
 
 /**
- * Returns the effective component real cost of a project.
- * If the project is linked to a store order and its saved projectCost was previously
- * stored as the linked order's full selling total (a legacy bug), automatically
- * corrects it to the real component cost of that order.
+ * Returns the project's matched order cost (total order cost when linked to a store order,
+ * or the manually entered projectCost). Used to compute Extra Profit = Project Price - Total Order Cost.
  */
-export function getProjectEffectiveCost(proj, orders = [], products = []) {
-  const linkedOrd = proj?.linkedOrderId
-    ? orders.find((o) => o.id === proj.linkedOrderId)
-    : null;
-  const linkedOrderRealCost = linkedOrd
-    ? getOrderFinancials(linkedOrd, products).realCost
-    : null;
-
-  const rawSavedCost = parseNumeric(proj?.projectCost ?? proj?.realCost ?? proj?.cost);
-
-  if (linkedOrd) {
-    if (rawSavedCost === null || rawSavedCost === 0) {
-      return linkedOrderRealCost;
-    }
-    const linkedOrdTotal = parseFloat(linkedOrd.total) || 0;
-    if (
-      Math.abs(rawSavedCost - linkedOrdTotal) < 0.01 &&
-      Math.abs(linkedOrderRealCost - linkedOrdTotal) >= 0.01
-    ) {
-      return linkedOrderRealCost;
+export function getProjectMatchedCost(proj, orders = []) {
+  const rawSavedCost = parseNumeric(proj?.projectCost ?? proj?.cost);
+  if (rawSavedCost !== null) {
+    return rawSavedCost;
+  }
+  if (proj?.linkedOrderId) {
+    const linkedOrd = orders.find((o) => o.id === proj.linkedOrderId);
+    if (linkedOrd) {
+      return parseFloat(linkedOrd.total) || 0;
     }
   }
+  return parseNumeric(proj?.realCost) ?? 0;
+}
 
-  return rawSavedCost ?? 0;
+/**
+ * Returns the real component cost of a project for the Income menu's Cost of Goods (Real Price).
+ * When linked to a store order, uses that order's real component cost instead of the whole order total.
+ */
+export function getProjectRealGoodsCost(proj, orders = [], products = []) {
+  if (proj?.linkedOrderId) {
+    const linkedOrd = orders.find((o) => o.id === proj.linkedOrderId);
+    if (linkedOrd) {
+      return getOrderFinancials(linkedOrd, products).realCost;
+    }
+  }
+  return parseNumeric(proj?.realCost ?? proj?.projectCost ?? proj?.cost) ?? 0;
 }
 
 /**
@@ -165,7 +181,18 @@ export function getProjectEffectiveCost(proj, orders = [], products = []) {
  */
 export function getProjectFinancials(proj, orders = [], products = [], partners = []) {
   const rev = parseFloat(proj?.price) || 0;
-  const cost = getProjectEffectiveCost(proj, orders, products);
+  const discountPercent = clampDiscountPercent(proj?.discountPercent);
+  const basePrice =
+    parseNumeric(proj?.basePrice) ??
+    (discountPercent > 0 && discountPercent < 100
+      ? Math.round((rev / (1 - discountPercent / 100)) * 100) / 100
+      : rev);
+  const discountAmount =
+    parseNumeric(proj?.discountAmount) ??
+    Math.max(0, Math.round((basePrice - rev) * 100) / 100);
+
+  const cost = getProjectMatchedCost(proj, orders);
+  const realGoodsCost = getProjectRealGoodsCost(proj, orders, products);
   const extraProfit = Math.max(0, rev - cost);
 
   let storeShare = 0;
@@ -189,7 +216,11 @@ export function getProjectFinancials(proj, orders = [], products = [], partners 
 
   return {
     rev,
+    basePrice,
+    discountPercent,
+    discountAmount,
     cost,
+    realGoodsCost,
     extraProfit,
     storeShare,
     partnerShareTotal,
