@@ -23,6 +23,11 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useLanguage } from '../../context/LanguageContext';
 import * as XLSX from 'xlsx';
+import {
+  getOrderFinancials,
+  getProjectAccountingDate,
+  getProjectFinancials,
+} from '../../utils/costCalculator';
 import './IncomeTab.css';
 
 const MONTH_NAMES = [
@@ -256,69 +261,22 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
   const monthProjects = projectOrders.filter(p => 
     p.status !== 'Cancelled' && 
-    p.price && 
-    parseFloat(p.price) > 0 &&
-    isSameMonthAndYear(p.orderDate || p.createdAt)
+    ((p.price && parseFloat(p.price) > 0) || (p.storeShare && parseFloat(p.storeShare) > 0)) &&
+    isSameMonthAndYear(getProjectAccountingDate(p))
   );
 
   const monthExpenses = expenses.filter(e => isSameMonthAndYear(e.date));
-
-  // Helper to lookup real cost for a cart item
-  const getItemCost = (item) => {
-    if (!item) return 0;
-    const qty = parseInt(item.quantity, 10) || 1;
-
-    // 1. If variant has explicit realPrice
-    if (item.selectedVariant && item.selectedVariant.realPrice !== undefined && item.selectedVariant.realPrice !== '') {
-      return (parseFloat(item.selectedVariant.realPrice) || 0) * qty;
-    }
-
-    // 2. Lookup matched product in catalogue
-    const matchedProd = products.find(p => p.id === item.id || p.name === item.name);
-    if (matchedProd) {
-      if (item.selectedVariant) {
-        const mv = (matchedProd.variants || []).find(v => v.name === item.selectedVariant.name);
-        if (mv && mv.realPrice !== undefined && mv.realPrice !== '') {
-          return (parseFloat(mv.realPrice) || 0) * qty;
-        }
-      }
-      // Use cost batches if available — calculate weighted average from all batches
-      if (matchedProd.costBatches && matchedProd.costBatches.length > 0) {
-        const totalBatchQty = matchedProd.costBatches.reduce((s, b) => s + (b.qty || 0), 0);
-        const totalBatchCost = matchedProd.costBatches.reduce((s, b) => s + ((b.qty || 0) * (b.cost || 0)), 0);
-        const avgCost = totalBatchQty > 0 ? totalBatchCost / totalBatchQty : 0;
-        return avgCost * qty;
-      }
-      if (matchedProd.realPrice !== undefined && matchedProd.realPrice !== '') {
-        return (parseFloat(matchedProd.realPrice) || 0) * qty;
-      }
-    }
-
-    // 3. Fallback to item realPrice if saved directly
-    if (item.realPrice !== undefined && item.realPrice !== '') {
-      return (parseFloat(item.realPrice) || 0) * qty;
-    }
-
-    return 0;
-  };
+  const monthOrderIds = new Set(monthOrders.map(o => o.id));
 
   // Calculations for Store Orders
   let storeItemsRevenue = 0;
   let storeItemsCost = 0;
 
   const ordersDetails = monthOrders.map(order => {
-    let orderCost = 0;
-    let orderItemsTotal = 0;
+    const { itemsRevenue, realCost, realProfit } = getOrderFinancials(order, products);
 
-    (order.items || []).forEach(it => {
-      const itPrice = parseFloat(it.price) || 0;
-      const itQty = parseInt(it.quantity, 10) || 1;
-      orderItemsTotal += itPrice * itQty;
-      orderCost += getItemCost(it);
-    });
-
-    storeItemsRevenue += orderItemsTotal;
-    storeItemsCost += orderCost;
+    storeItemsRevenue += itemsRevenue;
+    storeItemsCost += realCost;
 
     return {
       id: order.id,
@@ -326,9 +284,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       date: order.orderDate,
       customerName: order.customerName,
       itemsCount: (order.items || []).length,
-      revenue: orderItemsTotal,
-      cost: orderCost,
-      profit: orderItemsTotal - orderCost,
+      revenue: itemsRevenue,
+      cost: realCost,
+      profit: realProfit,
       status: order.status
     };
   });
@@ -336,30 +294,27 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Calculations for Project Orders
   let projectsRevenue = 0;
   let projectsCost = 0;
+  let unlinkedProjectsCost = 0;
   let projectsStoreShare = 0;
   let projectsPartnerShare = 0;
 
   const projectsDetails = monthProjects.map(proj => {
-    const rev = parseFloat(proj.price) || 0;
-    const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
-    const extraProfit = Math.max(0, rev - cost);
-    let storeShare = 0;
-    if (proj.storeShare !== undefined && proj.storeShare !== null && proj.storeShare !== '') {
-      storeShare = parseFloat(proj.storeShare) || 0;
-    } else if (proj.storeSharePercent !== undefined && proj.storeSharePercent !== null && proj.storeSharePercent !== '') {
-      storeShare = extraProfit * (parseFloat(proj.storeSharePercent) / 100);
-    } else {
-      storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-    }
-    const partnerShareTotal = Math.max(0, extraProfit - storeShare);
-
-    const assignedIds = Array.isArray(proj.assignedPartnerIds) ? proj.assignedPartnerIds : [];
-    const assignedPartners = partners.filter(p => assignedIds.includes(p.id));
-    const splitCount = assignedPartners.length;
-    const perPartnerShare = splitCount > 0 ? partnerShareTotal / splitCount : partnerShareTotal;
+    const {
+      rev,
+      cost,
+      extraProfit,
+      storeShare,
+      partnerShareTotal,
+      assignedPartners,
+      splitCount,
+      perPartnerShare,
+    } = getProjectFinancials(proj, orders, products, partners);
 
     projectsRevenue += rev;
     projectsCost += cost;
+    if (!(proj.linkedOrderId && monthOrderIds.has(proj.linkedOrderId))) {
+      unlinkedProjectsCost += cost;
+    }
     projectsStoreShare += storeShare;
     projectsPartnerShare += partnerShareTotal;
     return {
@@ -383,10 +338,12 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
   // Total Additional Expenses
   const totalExpenses = monthExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
 
-  // Executive Totals — for projects, only the store's share counts as store profit
+  // Executive Totals — Cost of Goods counts real component cost only (no partner share, no double-count of linked orders),
+  // and Clear Net Profit directly adds store sales profit + projects store share - expenses.
   const totalGrossRevenue = storeItemsRevenue + projectsRevenue;
-  const totalGoodsCost = storeItemsCost + projectsCost + projectsPartnerShare;
-  const clearNetProfit = totalGrossRevenue - totalGoodsCost - totalExpenses;
+  const totalGoodsCost = storeItemsCost + unlinkedProjectsCost;
+  const storeSalesProfit = storeItemsRevenue - storeItemsCost;
+  const clearNetProfit = storeSalesProfit + projectsStoreShare - totalExpenses;
   const profitMarginPercent = totalGrossRevenue > 0 ? ((clearNetProfit / totalGrossRevenue) * 100) : 0;
 
   // Year options: current year down to -2
@@ -421,7 +378,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     const allMonths = [];
     for (let m = 0; m < 12; m++) {
       const hasOrders = orders.some(o => o.status !== 'Cancelled' && o.status !== 'Returned' && orderInMonth(o.orderDate || o.createdAt, m, selectedYear));
-      const hasProjects = projectOrders.some(p => p.status !== 'Cancelled' && p.price && parseFloat(p.price) > 0 && orderInMonth(p.orderDate || p.createdAt, m, selectedYear));
+      const hasProjects = projectOrders.some(p => p.status !== 'Cancelled' && ((p.price && parseFloat(p.price) > 0) || (p.storeShare && parseFloat(p.storeShare) > 0)) && orderInMonth(getProjectAccountingDate(p), m, selectedYear));
       const hasExpenses = expenses.some(e => orderInMonth(e.date, m, selectedYear));
       if (hasOrders || hasProjects || hasExpenses) {
         allMonths.push(m);
@@ -441,57 +398,48 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     // Build per-month calculations
     const monthlyData = allMonths.map(m => {
       const mOrders = orders.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned' && orderInMonth(o.orderDate || o.createdAt, m, selectedYear));
-      const mProjects = projectOrders.filter(p => p.status !== 'Cancelled' && p.price && parseFloat(p.price) > 0 && orderInMonth(p.orderDate || p.createdAt, m, selectedYear));
+      const mProjects = projectOrders.filter(p => p.status !== 'Cancelled' && ((p.price && parseFloat(p.price) > 0) || (p.storeShare && parseFloat(p.storeShare) > 0)) && orderInMonth(getProjectAccountingDate(p), m, selectedYear));
       const mExpenses = expenses.filter(e => orderInMonth(e.date, m, selectedYear));
+      const mOrderIds = new Set(mOrders.map(o => o.id));
 
       let storeRev = 0, storeCost = 0;
       const orderRows = mOrders.map(order => {
-        let oRev = 0, oCost = 0;
-        (order.items || []).forEach(it => {
-          const p = parseFloat(it.price) || 0;
-          const q = parseInt(it.quantity, 10) || 1;
-          oRev += p * q;
-          oCost += getItemCost(it);
-        });
-        storeRev += oRev;
-        storeCost += oCost;
+        const { itemsRevenue, realCost, realProfit } = getOrderFinancials(order, products);
+        storeRev += itemsRevenue;
+        storeCost += realCost;
         return {
           orderNumber: order.orderNumber || order.id.slice(-6).toUpperCase(),
           date: order.orderDate,
           customer: order.customerName,
           items: (order.items || []).length,
-          revenue: oRev,
-          cost: oCost,
-          profit: oRev - oCost,
+          revenue: itemsRevenue,
+          cost: realCost,
+          profit: realProfit,
           status: order.status
         };
       });
 
-      let projRev = 0, projCost = 0;
+      let projRev = 0, projCost = 0, unlinkedProjCost = 0, projStoreShare = 0, projPartnerShare = 0;
       const projRows = mProjects.map(proj => {
-        const rev = parseFloat(proj.price) || 0;
-        const cost = parseFloat(proj.projectCost) || parseFloat(proj.realCost || proj.cost) || 0;
-        const extraProfit = Math.max(0, rev - cost);
-        let storeShare = 0;
-        if (proj.storeShare !== undefined && proj.storeShare !== null && proj.storeShare !== '') {
-          storeShare = parseFloat(proj.storeShare) || 0;
-        } else if (proj.storeSharePercent !== undefined && proj.storeSharePercent !== null && proj.storeSharePercent !== '') {
-          storeShare = extraProfit * (parseFloat(proj.storeSharePercent) / 100);
-        } else {
-          storeShare = extraProfit > 0 ? extraProfit * 0.5 : 0;
-        }
-        const partnerShareTotal = Math.max(0, extraProfit - storeShare);
-
-        const assignedIds = Array.isArray(proj.assignedPartnerIds) ? proj.assignedPartnerIds : [];
-        const assignedPartners = partners.filter(p => assignedIds.includes(p.id));
-        const splitCount = assignedPartners.length;
-        const perPartnerShare = splitCount > 0 ? partnerShareTotal / splitCount : partnerShareTotal;
+        const {
+          rev,
+          cost,
+          storeShare,
+          partnerShareTotal,
+          assignedPartners,
+          perPartnerShare,
+        } = getProjectFinancials(proj, orders, products, partners);
         const partnerShareText = assignedPartners.length > 0
           ? assignedPartners.map(p => `${p.name}: ${perPartnerShare.toFixed(2)}`).join(' + ')
           : `${partnerShareTotal.toFixed(2)} (${isAr ? 'غير محدد' : 'Unassigned'})`;
 
         projRev += rev;
         projCost += cost;
+        if (!(proj.linkedOrderId && mOrderIds.has(proj.linkedOrderId))) {
+          unlinkedProjCost += cost;
+        }
+        projStoreShare += storeShare;
+        projPartnerShare += partnerShareTotal;
         return {
           code: proj.projectNumber || proj.id.slice(-6).toUpperCase(),
           name: proj.projectName,
@@ -508,16 +456,14 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
       const totalExp = mExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
       const grossRev = storeRev + projRev;
-      const projExtraProfit = projRev - projCost;
-      const projPartnerShare = projExtraProfit > 0 ? projExtraProfit * 0.5 : 0;
-      const goodsCost = storeCost + projCost + projPartnerShare;
-      const netProfit = grossRev - goodsCost - totalExp;
+      const goodsCost = storeCost + unlinkedProjCost;
+      const netProfit = (storeRev - storeCost) + projStoreShare - totalExp;
       const margin = grossRev > 0 ? (netProfit / grossRev) * 100 : 0;
 
       return {
         month: m,
         label: isAr ? MONTH_NAMES_AR[m] : MONTH_NAMES[m],
-        storeRev, storeCost, projRev, projCost, projPartnerShare, totalExp, grossRev, goodsCost, netProfit, margin,
+        storeRev, storeCost, projRev, projCost, projStoreShare, projPartnerShare, totalExp, grossRev, goodsCost, netProfit, margin,
         orderRows, projRows, expenseRows: mExpenses
       };
     });
@@ -625,10 +571,9 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
             p.revenue, p.cost, p.storeShare, p.partnerShareText, p.status
           ]);
         });
-        const mdExtraProfit = md.projRev - md.projCost;
         allProjRows.push([
           `${isAr ? 'إجمالي' : 'Subtotal'} ${md.label}`, '', '', '',
-          md.projRev, md.projCost, mdExtraProfit > 0 ? mdExtraProfit * 0.5 : 0, mdExtraProfit > 0 ? mdExtraProfit * 0.5 : 0, ''
+          md.projRev, md.projCost, md.projStoreShare, md.projPartnerShare, ''
         ]);
         allProjRows.push([]);
       });
@@ -834,8 +779,8 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
         </div>
       </div>
 
-      {/* Project Income Breakdown — only show if there are project orders with cost data */}
-      {projectsDetails.some(p => p.cost > 0) && (
+      {/* Project Income Breakdown — show whenever there are project orders in this period */}
+      {projectsDetails.length > 0 && (
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',

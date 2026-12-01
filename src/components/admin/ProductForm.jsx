@@ -225,13 +225,20 @@ function ProductForm({ product, onClose }) {
     let costBatches = [];
 
     if (product) {
-      // Start with existing batches or create one from current realPrice/stock
-      costBatches = product.costBatches && product.costBatches.length > 0
-        ? [...product.costBatches]
-        : (finalStock > 0 && finalRealPrice > 0 ? [{ qty: finalStock, cost: finalRealPrice }] : []);
+      const hasNewBatch = Boolean(newStockQty && parseInt(newStockQty, 10) > 0);
+      const existingBatches = Array.isArray(product.costBatches) ? product.costBatches : [];
+
+      if (existingBatches.length <= 1 && !hasNewBatch) {
+        // Keep single batch synced with edited realPrice & stock so updated cost takes effect
+        costBatches = finalStock > 0 && finalRealPrice > 0 ? [{ qty: finalStock, cost: finalRealPrice }] : [];
+      } else {
+        costBatches = existingBatches.length > 0
+          ? [...existingBatches]
+          : (finalStock > 0 && finalRealPrice > 0 ? [{ qty: finalStock, cost: finalRealPrice }] : []);
+      }
 
       // If new stock is being added, append a new batch (don't average)
-      if (newStockQty && parseInt(newStockQty, 10) > 0) {
+      if (hasNewBatch) {
         const addQty = parseInt(newStockQty, 10);
         const addCost = parseFloat(newStockCost) || 0;
         costBatches.push({ qty: addQty, cost: addCost });

@@ -310,12 +310,55 @@
 }
 
 .order-card-number {
-  padding: 6px 18px;
+  padding: 8px 18px;
   font-family: monospace;
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--volt-yellow);
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.order-financial-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.order-cost-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(234, 179, 8, 0.14);
+  color: #facc15;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+}
+
+.order-profit-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.order-profit-pill.positive {
+  background: rgba(0, 255, 136, 0.12);
+  color: var(--volt-green);
+  border: 1px solid rgba(0, 255, 136, 0.3);
+}
+
+.order-profit-pill.negative {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ff4d4d;
+  border: 1px solid rgba(239, 68, 68, 0.35);
 }
 
 .order-card-time { color: var(--text-muted); font-size: 0.8rem; }
