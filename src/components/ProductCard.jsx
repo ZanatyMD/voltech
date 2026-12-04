@@ -43,12 +43,11 @@ function ProductCard({ product, index = 0 }) {
   return (
     <motion.div
       className={`product-card-container ${!isInStock ? 'out-of-stock' : ''}`}
-      initial={{ opacity: 0, y: 50, scale: 0.9 }}
-      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-      viewport={{ once: true, amount: 0.1 }}
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{
-        duration: 0.6,
-        delay: (index % 4) * 0.1,
+        duration: 0.26,
+        delay: Math.min((index % 6) * 0.03, 0.15),
         ease: [0.16, 1, 0.3, 1]
       }}
     >

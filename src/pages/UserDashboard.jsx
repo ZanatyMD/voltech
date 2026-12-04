@@ -1,17 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useOrders } from '../context/OrderContext';
-import { useProducts } from '../context/ProductContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNavigate, Link } from 'react-router-dom';
+import { useOverlayBehavior } from '../hooks/useBodyScrollLock';
 import { Package, Clock, Truck, CheckCircle, XCircle, ShoppingBag, Download, FolderKanban, Sparkles } from 'lucide-react';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import './UserDashboard.css';
 
 export default function UserDashboard() {
   const { user } = useAuth();
-  const { orders, projectOrders, updateOrder } = useOrders();
-  const { restoreStockForItems } = useProducts();
+  const { orders, projectOrders, cancelOrder } = useOrders();
   const { t, isArabic, lang } = useLanguage();
   const isAr = Boolean(isArabic || lang === 'ar' || document.documentElement.dir === 'rtl');
   const navigate = useNavigate();
@@ -19,6 +18,15 @@ export default function UserDashboard() {
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [cancelStep, setCancelStep] = useState(1);
   const [cancelReason, setCancelReason] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const closeCancelModal = useCallback(() => {
+    if (!isCancelling) {
+      setCancellingOrderId(null);
+    }
+  }, [isCancelling]);
+
+  useOverlayBehavior(Boolean(cancellingOrderId), closeCancelModal);
 
   useEffect(() => {
     if (!user) {
@@ -35,20 +43,16 @@ export default function UserDashboard() {
   };
 
   const submitCancel = async () => {
-    if (!cancellingOrderId) return;
-    const orderToCancel = (orders || []).find(o => o.id === cancellingOrderId);
-    if (orderToCancel) {
-      if (!orderToCancel.stockRestored) {
-        await restoreStockForItems(orderToCancel.items);
-      }
-      await updateOrder(cancellingOrderId, { 
-        status: 'Cancelled', 
-        cancelReason: cancelReason.trim() || 'No reason provided',
-        stockRestored: true,
-        stockDeducted: false
-      });
+    if (!cancellingOrderId || isCancelling) return;
+    try {
+      setIsCancelling(true);
+      await cancelOrder(cancellingOrderId, cancelReason.trim() || 'No reason provided');
+      setCancellingOrderId(null);
+    } catch (err) {
+      console.error('Failed to cancel order:', err);
+    } finally {
+      setIsCancelling(false);
     }
-    setCancellingOrderId(null);
   };
 
   const getStepStatus = (status, stepIndex) => {
@@ -463,14 +467,14 @@ export default function UserDashboard() {
       )}
 
       {cancellingOrderId && (
-        <div className="modal-overlay">
-          <div className="modal-content cancel-modal">
+        <div className="modal-overlay" onClick={closeCancelModal}>
+          <div className="modal-content cancel-modal" onClick={(e) => e.stopPropagation()}>
             {cancelStep === 1 ? (
               <>
                 <h3>Cancel Order</h3>
                 <p>Are you sure you want to cancel this order?</p>
                 <div className="modal-actions">
-                  <button className="btn btn-secondary" onClick={() => setCancellingOrderId(null)}>No, Keep it</button>
+                  <button className="btn btn-secondary" onClick={closeCancelModal}>No, Keep it</button>
                   <button className="btn btn-danger" onClick={() => setCancelStep(2)} style={{ background: '#ff3b30', color: 'white', border: 'none' }}>Yes, Cancel</button>
                 </div>
               </>
@@ -486,8 +490,10 @@ export default function UserDashboard() {
                   autoFocus
                 />
                 <div className="modal-actions">
-                  <button className="btn btn-secondary" onClick={() => setCancellingOrderId(null)}>Nevermind</button>
-                  <button className="btn btn-danger" onClick={submitCancel} style={{ background: '#ff3b30', color: 'white', border: 'none' }}>Submit & Cancel</button>
+                  <button className="btn btn-secondary" disabled={isCancelling} onClick={closeCancelModal}>Nevermind</button>
+                  <button className="btn btn-danger" disabled={isCancelling} onClick={submitCancel} style={{ background: '#ff3b30', color: 'white', border: 'none' }}>
+                    {isCancelling ? 'Cancelling...' : 'Submit & Cancel'}
+                  </button>
                 </div>
               </>
             )}

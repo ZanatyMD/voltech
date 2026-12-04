@@ -37,7 +37,7 @@
 }
 
 .pd-breadcrumb .current {
-  color: #fff;
+  color: var(--text-primary);
   font-weight: 700;
 }
 
@@ -457,7 +457,7 @@
   text-align: center;
   font-weight: 800;
   font-size: 1.1rem;
-  color: #fff;
+  color: var(--text-primary);
   background: transparent; /* Fixed transparency bug */
   display: flex;
   align-items: center;
@@ -493,7 +493,7 @@
   font-family: var(--font-heading);
   font-size: 2rem;
   font-weight: 800;
-  color: #fff;
+  color: var(--text-primary);
   text-align: center;
   text-transform: uppercase;
   letter-spacing: 2px;
@@ -502,21 +502,35 @@
 
 .pd-related-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 80px 30px; /* Big gap for hologram floating images */
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 64px 28px;
 }
 
 /* Responsive */
 @media (max-width: 900px) {
+  .product-detail-page {
+    padding-top: 32px;
+    padding-bottom: 72px;
+  }
   .pd-layout {
     grid-template-columns: 1fr;
-    gap: 40px;
+    gap: 32px;
+  }
+  .pd-gallery {
+    position: static;
   }
   .pd-info {
-    padding: 30px 20px;
-    border-radius: 30px;
+    padding: 24px 18px;
+    border-radius: 24px;
   }
   .pd-name {
-    font-size: 2rem;
+    font-size: 1.75rem;
+  }
+  .pd-actions {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .pd-add-btn {
+    min-width: 180px;
   }
 }

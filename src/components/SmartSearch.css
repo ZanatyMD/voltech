@@ -13,13 +13,13 @@
 
 .smart-search-input {
   width: 100%;
-  padding: 10px 16px 10px 40px;
+  padding: 10px 38px 10px 40px;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
   font-size: 0.95rem;
-  transition: all 0.3s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
   backdrop-filter: blur(8px);
 }
 
@@ -46,8 +46,13 @@
 }
 
 [dir="rtl"] .smart-search-input {
-  padding: 10px 42px 10px 16px !important;
+  padding: 10px 42px 10px 38px !important;
   text-align: right;
+}
+
+[dir="rtl"] .smart-search-clear {
+  right: auto;
+  left: 14px;
 }
 
 .smart-search-input:focus + .smart-search-icon {

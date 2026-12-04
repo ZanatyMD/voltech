@@ -23,9 +23,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  width: 90%;
-  max-width: 1200px;
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  width: 92%;
+  max-width: 1220px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
 }
 
 .navbar:hover {
@@ -122,8 +122,9 @@
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .nav-btn-pill:hover {
@@ -241,22 +242,35 @@
 }
 
 @media (max-width: 768px) {
+  .navbar-wrapper {
+    top: 10px;
+  }
   .navbar {
+    width: calc(100% - 20px);
     flex-wrap: wrap;
-    border-radius: 20px;
-    padding: 16px;
+    border-radius: 22px;
+    padding: 10px 14px;
+    gap: 8px 12px;
   }
   .navbar .smart-search-container {
     order: 4;
     max-width: 100%;
-    margin-top: 12px;
+    margin-top: 4px;
     display: none;
   }
   .navbar-links {
     order: 3;
     width: 100%;
     justify-content: center;
-    margin-top: 10px;
+    gap: 4px;
+    margin-top: 2px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    flex-wrap: wrap;
+  }
+  .nav-link {
+    padding: 6px 10px;
+    font-size: 0.8rem;
   }
   .nav-btn-text {
     display: none;
@@ -267,6 +281,10 @@
     width: 36px;
     height: 36px;
     justify-content: center;
+  }
+  .cart-btn-pill {
+    width: 36px;
+    height: 36px;
   }
   .navbar-logo-img {
     height: 32px;

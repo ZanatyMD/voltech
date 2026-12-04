@@ -40,9 +40,9 @@
   --radius-xl: 24px;
 
   /* Transitions */
-  --transition-fast: 0.15s ease;
-  --transition-normal: 0.3s ease;
-  --transition-slow: 0.5s ease;
+  --transition-fast: 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-normal: 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-slow: 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Shadows */
   --shadow-sm: 0 1px 3px rgba(0,0,0,0.2);
@@ -127,8 +127,25 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
 main {
+  flex: 1;
   padding-top: var(--navbar-height);
+}
+
+.route-transition-shell {
+  width: 100%;
+}
+
+@media (max-width: 768px) {
+  main {
+    padding-top: calc(var(--navbar-height) + 42px);
+  }
 }
 
 /* Scrollbar — Gradient Thumb */
@@ -276,11 +293,33 @@ main {
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: transform var(--transition-fast), opacity var(--transition-fast), box-shadow var(--transition-normal), background-color var(--transition-fast), border-color var(--transition-fast);
   text-decoration: none;
   white-space: nowrap;
   position: relative;
   overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--volt-yellow);
+  outline-offset: 2px;
 }
 
 .btn::before {
@@ -932,15 +971,9 @@ main {
 
 [dir="rtl"] .cart-drawer {
   right: auto;
-  left: -420px;
+  left: 0;
   border-left: none;
   border-right: 1px solid var(--border-color);
-  transition: left 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-[dir="rtl"] .cart-drawer.open {
-  left: 0;
-  right: auto;
 }
 
 [dir="rtl"] .pd-breadcrumb {
@@ -1356,4 +1389,31 @@ main {
   background: #FFFFFF;
   border-color: rgba(0, 0, 0, 0.08);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+/* ===== ACCESSIBILITY: REDUCED MOTION ===== */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .hero::before,
+  .hero-glow-core,
+  .hero-bolt,
+  .c1,
+  .c2,
+  .electric-earth-img,
+  .floating-icon,
+  .text-shimmer {
+    animation: none !important;
+  }
 }

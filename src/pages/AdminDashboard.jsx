@@ -23,17 +23,17 @@ import {
 } from '../utils/costCalculator';
 import IncomeTab from '../components/admin/IncomeTab';
 import { useLanguage } from '../context/LanguageContext';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { subscribeToPartnersSettings } from '../services/partnerService';
+import { compressImageToDataUrl, assertFirestoreDocumentSize } from '../services/storageService';
 import './AdminDashboard.css';
 
 function AdminDashboard() {
   const { isArabic, lang } = useLanguage();
   const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
-  const { products, stats, deleteProduct, updateProduct, deductStockForItems, restoreStockForItems } = useProducts();
+  const { products, stats, deleteProduct, updateProduct, seedDemoProducts } = useProducts();
   const { 
     orders, addOrder, updateOrderStatus, updateOrder, deleteOrder, deleteAllOrders, 
-    projectOrders, updateProjectOrder, deleteProjectOrder,
+    projectOrders, priceProjectOrder, updateProjectOrder, deleteProjectOrder,
     damiettaShippingFee, updateDamiettaShippingFee
   } = useOrders();
   const { categories, addCategory, updateCategory, deleteCategory } = useCategories();
@@ -63,21 +63,12 @@ function AdminDashboard() {
   const [partnersList, setPartnersList] = useState([]);
 
   useEffect(() => {
-    try {
-      const unsub = onSnapshot(doc(db, 'settings', 'partners'), (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          if (Array.isArray(data.partnersList) && data.partnersList.length > 0) {
-            setPartnersList(data.partnersList);
-          }
-        }
-      }, (err) => {
-        console.error("Error subscribing to partners:", err);
-      });
-      return () => unsub();
-    } catch (e) {
-      console.error("Failed to setup partners listener", e);
-    }
+    const unsub = subscribeToPartnersSettings((data) => {
+      if (Array.isArray(data.partnersList) && data.partnersList.length > 0) {
+        setPartnersList(data.partnersList);
+      }
+    });
+    return () => unsub();
   }, []);
 
   const effectivePartners = partnersList.length > 0 ? partnersList : [
@@ -110,83 +101,77 @@ function AdminDashboard() {
     if (damiettaShippingFee !== undefined) setAdminDamiettaFee(damiettaShippingFee);
   }, [damiettaShippingFee]);
 
-  const compressBase64Image = (base64Str) => {
-    return new Promise((resolve) => {
-      // Compress if it's a data URL larger than ~200KB
-      if (!base64Str || !base64Str.startsWith('data:image') || base64Str.length < 200000) {
-        resolve(base64Str);
-        return;
-      }
-      
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDimension = 800;
-
-        if (width > height && width > maxDimension) {
-          height = Math.round((height * maxDimension) / width);
-          width = maxDimension;
-        } else if (height > maxDimension) {
-          width = Math.round((width * maxDimension) / height);
-          height = maxDimension;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/webp', 0.7));
-      };
-      img.onerror = () => resolve(base64Str);
-      img.src = base64Str;
-    });
-  };
-
   const handleFixOldImages = async () => {
-    if (!window.confirm('This will automatically compress all large images in your database to make your website load instantly. Continue?')) return;
+    if (!window.confirm('This will compress all large product images in Firestore so the catalog loads fast and stays under the 1MB limit. Continue?')) return;
     setIsCompressing(true);
     let fixedCount = 0;
 
     for (let i = 0; i < products.length; i++) {
       const product = products[i];
-      setCompressionProgress(`Compressing product ${i + 1} of ${products.length}...`);
-      
+      setCompressionProgress(`Optimizing product ${i + 1} of ${products.length}...`);
+
       let needsUpdate = false;
       const updates = {};
 
-      if (product.imageUrl && product.imageUrl.length > 200000) {
-        updates.imageUrl = await compressBase64Image(product.imageUrl);
-        needsUpdate = true;
+      if (product.imageUrl && product.imageUrl.startsWith('data:image') && product.imageUrl.length > 180000) {
+        try {
+          updates.imageUrl = await compressImageToDataUrl(product.imageUrl);
+          needsUpdate = true;
+        } catch (err) {
+          console.error('Error optimizing main image:', err);
+        }
       }
 
-      if (product.galleryImages && product.galleryImages.length > 0) {
-        const newGallery = [];
-        for (const img of product.galleryImages) {
-          if (img.length > 200000) {
-            newGallery.push(await compressBase64Image(img));
-            needsUpdate = true;
+      if (Array.isArray(product.galleryImages) && product.galleryImages.length > 0) {
+        const newGalleryUrls = [];
+        let galleryChanged = false;
+
+        for (let idx = 0; idx < product.galleryImages.length; idx++) {
+          const img = product.galleryImages[idx];
+          if (typeof img === 'string' && img.startsWith('data:image') && img.length > 150000) {
+            try {
+              newGalleryUrls.push(await compressImageToDataUrl(img, 640, 0.62));
+              galleryChanged = true;
+            } catch (err) {
+              console.error('Error optimizing gallery image:', err);
+              newGalleryUrls.push(img);
+            }
           } else {
-            newGallery.push(img);
+            newGalleryUrls.push(img);
           }
         }
-        if (needsUpdate) updates.galleryImages = newGallery;
+
+        if (galleryChanged) {
+          updates.galleryImages = newGalleryUrls;
+          needsUpdate = true;
+        }
       }
 
       if (needsUpdate) {
         try {
+          assertFirestoreDocumentSize({ ...product, ...updates });
           await updateProduct(product.id, updates);
           fixedCount++;
-        } catch(e) {
-          console.error("Error updating product image size", e);
+        } catch (e) {
+          console.error('Error updating compressed product images:', e);
         }
       }
     }
-    
+
     setCompressionProgress('');
     setIsCompressing(false);
-    alert(`Complete! Compressed images for ${fixedCount} products. Your website should load instantly now.`);
+    alert(`Complete! Optimized images for ${fixedCount} products.`);
+  };
+
+  const handleSeedDemoProducts = async () => {
+    if (!window.confirm(isAr ? 'هل تريد إضافة المنتجات التجريبية إلى المتجر؟' : 'Load sample demo products into the empty catalog?')) return;
+    try {
+      const res = await seedDemoProducts();
+      alert(isAr ? `تمت إضافة ${res.seededCount} منتجات تجريبية.` : `Seeded ${res.seededCount} sample products.`);
+    } catch (err) {
+      console.error('Failed to seed demo products:', err);
+      alert(err.message || 'Failed to seed demo products.');
+    }
   };
 
   const handleGenerateSKUs = async () => {
@@ -239,36 +224,7 @@ function AdminDashboard() {
 
   const handleStatusChange = async (order, newStatus) => {
     try {
-      if (newStatus === 'Cancelled') {
-        if (!order.stockRestored) {
-          await restoreStockForItems(order.items);
-        }
-        await updateOrder(order.id, {
-          status: 'Cancelled',
-          stockRestored: true,
-          stockDeducted: false
-        });
-      } else if (order.status === 'Cancelled' && newStatus !== 'Cancelled') {
-        if (order.stockRestored || !order.stockDeducted) {
-          await deductStockForItems(order.items);
-        }
-        await updateOrder(order.id, {
-          status: newStatus,
-          stockDeducted: true,
-          stockRestored: false
-        });
-      } else if (newStatus === 'Delivered' && order.status !== 'Delivered' && order.status !== 'Completed') {
-        if (!order.stockDeducted) {
-          await deductStockForItems(order.items);
-        }
-        await updateOrder(order.id, {
-          status: 'Delivered',
-          stockDeducted: true,
-          stockRestored: false
-        });
-      } else {
-        await updateOrderStatus(order.id, newStatus);
-      }
+      await updateOrderStatus(order.id, newStatus);
     } catch (err) {
       console.error("Failed to update status:", err);
       alert("Failed to update order status.");
@@ -277,67 +233,20 @@ function AdminDashboard() {
 
   const handleCompleteOrder = async (order) => {
     try {
-      if (!order.stockDeducted) {
-        await deductStockForItems(order.items);
-      }
-      await updateOrder(order.id, {
-        status: 'Delivered',
-        stockDeducted: true,
-        stockRestored: false
-      });
+      await updateOrder(order.id, { status: 'Delivered' });
     } catch (error) {
       console.error("Failed to complete order:", error);
       alert("Failed to complete order.");
     }
   };
 
-  const handleSaveOrderFromModal = async (originalOrder, updatedData, newItems) => {
+  const handleSaveOrderFromModal = async (originalOrder, updatedData) => {
     try {
       if (originalOrder.isNew || !originalOrder.id) {
         await addOrder(updatedData);
-        if (updatedData.status !== 'Cancelled') {
-          await deductStockForItems(newItems);
-        }
         setEditingOrder(null);
         alert(isAr ? "تم إنشاء الطلب بنجاح!" : "Order created successfully!");
         return;
-      }
-
-      const wasCancelled = originalOrder.status === 'Cancelled';
-      const isNowCancelled = updatedData.status === 'Cancelled';
-
-      if (!wasCancelled && isNowCancelled) {
-        if (originalOrder.stockDeducted !== false && !originalOrder.stockRestored) {
-          await restoreStockForItems(originalOrder.items);
-        }
-        updatedData.stockRestored = true;
-        updatedData.stockDeducted = false;
-      } else if (wasCancelled && !isNowCancelled) {
-        await deductStockForItems(newItems);
-        updatedData.stockDeducted = true;
-        updatedData.stockRestored = false;
-      } else if (!isNowCancelled) {
-        // Compare original items and new items to adjust stock deltas
-        for (const oldItem of (originalOrder.items || [])) {
-          const matchingNew = newItems.find(ni => ni.id === oldItem.id && ni.selectedVariant === oldItem.selectedVariant);
-          if (!matchingNew) {
-            await restoreStockForItems([oldItem]);
-          } else if (matchingNew.quantity < oldItem.quantity) {
-            const diff = oldItem.quantity - matchingNew.quantity;
-            await restoreStockForItems([{ ...oldItem, quantity: diff }]);
-          } else if (matchingNew.quantity > oldItem.quantity) {
-            const diff = matchingNew.quantity - oldItem.quantity;
-            await deductStockForItems([{ ...matchingNew, quantity: diff }]);
-          }
-        }
-        for (const newItem of newItems) {
-          const matchedOld = (originalOrder.items || []).find(oi => oi.id === newItem.id && oi.selectedVariant === newItem.selectedVariant);
-          if (!matchedOld) {
-            await deductStockForItems([newItem]);
-          }
-        }
-        updatedData.stockDeducted = true;
-        updatedData.stockRestored = false;
       }
 
       await updateOrder(originalOrder.id, updatedData);
@@ -573,14 +482,7 @@ function AdminDashboard() {
   const handleReturnedOrder = async (order) => {
     if (window.confirm(`Mark order from "${order.customerName}" as Returned? Items will be returned to stock.`)) {
       try {
-        if (!order.stockRestored) {
-          await restoreStockForItems(order.items);
-        }
-        await updateOrder(order.id, {
-          status: 'Returned',
-          stockRestored: true,
-          stockDeducted: false
-        });
+        await updateOrder(order.id, { status: 'Returned' });
       } catch (error) {
         console.error("Failed to update order:", error);
         alert("Failed to update order.");
@@ -652,9 +554,6 @@ function AdminDashboard() {
   const handleDeleteOrder = async (order) => {
     if (window.confirm(`Delete order from "${order.customerName}"? Any non-restored items will automatically return to stock.`)) {
       try {
-        if (!order.stockRestored && order.status !== 'Cancelled') {
-          await restoreStockForItems(order.items);
-        }
         await deleteOrder(order.id);
       } catch (error) {
         console.error("Failed to delete order:", error);
@@ -677,11 +576,6 @@ function AdminDashboard() {
     }
 
     try {
-      for (const order of orders) {
-        if (!order.stockRestored && order.status !== 'Cancelled') {
-          await restoreStockForItems(order.items);
-        }
-      }
       await deleteAllOrders();
     } catch (error) {
       console.error("Failed to delete all orders:", error);
@@ -1042,8 +936,14 @@ function AdminDashboard() {
             </button>
             <button className="btn btn-secondary" onClick={handleFixOldImages} disabled={isCompressing}>
               <AlertTriangle size={18} />
-              {isCompressing ? compressionProgress : (isAr ? 'ضغط الصور القديمة' : 'Fix Old Images')}
+              {isCompressing ? compressionProgress : (isAr ? 'ضغط وتحسين الصور' : 'Optimize Product Images')}
             </button>
+            {products.length === 0 && (
+              <button className="btn btn-secondary" onClick={handleSeedDemoProducts}>
+                <Package size={18} />
+                {isAr ? 'تحميل منتجات تجريبية' : 'Seed Sample Products'}
+              </button>
+            )}
             <button className="btn btn-primary" onClick={handleAddNew}>
               <Plus size={18} />
               {isAr ? 'إضافة منتج' : 'Add Product'}
@@ -2195,25 +2095,19 @@ function AdminDashboard() {
                                     return;
                                   }
 
-                                  await updateProjectOrder(project.id, { 
+                                  const savedProj = await priceProjectOrder(project.id, {
                                     basePrice: rawBasePrice,
                                     discountPercent: pctVal,
-                                    discountAmount: discountAmtVal,
-                                    price: priceVal,
                                     projectCost: costVal,
-                                    storeShare: storeShareVal,
+                                    storeShare: storeShareRaw !== '' && !isNaN(parseFloat(storeShareRaw)) ? parseFloat(storeShareRaw) : null,
                                     linkedOrderId: currentLinkedOrderId || null,
                                     linkedOrderNumber: linkedOrderNumber || null,
                                     assignedPartnerIds: currentAssigned,
-                                    pricePending: false,
-                                    pricedAt: project.pricedAt || new Date().toISOString(),
-                                    ...(project.status === 'Completed' && !project.completedAt ? { completedAt: new Date().toISOString() } : {}),
-                                    status: project.status === 'Under Review' ? 'Priced' : project.status 
                                   });
 
                                   alert(isAr 
-                                    ? `تم تسعير مشروع "${project.projectName}" بـ ${priceVal} ج.م${pctVal > 0 ? ` (بعد خصم ${pctVal}%)` : ''} وحفظ حصة المتجر (${storeShareVal} ج.م)!` 
-                                    : `Project "${project.projectName}" priced at ${priceVal} EGP${pctVal > 0 ? ` (after ${pctVal}% off)` : ''} with store share (${storeShareVal} EGP)!`);
+                                    ? `تم تسعير مشروع "${project.projectName}" بـ ${savedProj.price} ج.م${savedProj.discountPercent > 0 ? ` (بعد خصم ${savedProj.discountPercent}%)` : ''} وحفظ حصة المتجر (${savedProj.storeShare} ج.م)!` 
+                                    : `Project "${project.projectName}" priced at ${savedProj.price} EGP${savedProj.discountPercent > 0 ? ` (after ${savedProj.discountPercent}% off)` : ''} with store share (${savedProj.storeShare} EGP)!`);
                                 }}
                                 style={{ padding: '8px 18px', fontSize: '0.85rem', background: '#a855f7', borderColor: '#a855f7', height: '42px', display: 'flex', alignItems: 'center', gap: '6px' }}
                               >

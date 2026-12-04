@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { X, Save, Plus, Trash2, Package, Truck, DollarSign, User, Phone, Search, Cpu, Check, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useOverlayBehavior } from '../../hooks/useBodyScrollLock';
 import { clampDiscountPercent } from '../../utils/costCalculator';
 import './OrderEditModal.css';
 
 function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
   const { isArabic, lang } = useLanguage();
   const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
+  useOverlayBehavior(true, onClose);
 
   const isNew = !order?.id;
   const [customerName, setCustomerName] = useState(order?.customerName || '');

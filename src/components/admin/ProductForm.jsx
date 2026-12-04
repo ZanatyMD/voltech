@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useProducts } from '../../context/ProductContext';
 import { useCategories } from '../../context/CategoryContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useOverlayBehavior } from '../../hooks/useBodyScrollLock';
+import { compressImageToDataUrl, assertFirestoreDocumentSize } from '../../services/storageService';
 import { X, Save, Upload, Clipboard, Plus, Trash2, PackagePlus } from 'lucide-react';
 import './ProductForm.css';
 
@@ -10,6 +12,7 @@ function ProductForm({ product, onClose }) {
   const { categories } = useCategories();
   const { isArabic, lang } = useLanguage();
   const isAr = Boolean(isArabic || lang === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl'));
+  useOverlayBehavior(true, onClose);
   const fileInputRef = useRef(null);
   const galleryInputRef = useRef(null);
   const dropZoneRef = useRef(null);
@@ -17,6 +20,7 @@ function ProductForm({ product, onClose }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isGalleryDragging, setIsGalleryDragging] = useState(false);
   const [pasteTarget, setPasteTarget] = useState('main'); // 'main' or 'gallery'
+  const [isSaving, setIsSaving] = useState(false);
 
   // New Stock Addition state (only used when editing an existing product)
   const [newStockQty, setNewStockQty] = useState('');
@@ -108,53 +112,27 @@ function ProductForm({ product, onClose }) {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const compressImage = (file, callback) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDimension = 800; // Resize to max 800px
-
-        if (width > height && width > maxDimension) {
-          height = Math.round((height * maxDimension) / width);
-          width = maxDimension;
-        } else if (height > maxDimension) {
-          width = Math.round((width * maxDimension) / height);
-          height = maxDimension;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        
-        // Export as WebP/JPEG with 0.7 quality to reduce base64 size drastically
-        const compressedDataUrl = canvas.toDataURL('image/webp', 0.7);
-        callback(compressedDataUrl);
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleImageFile = (file) => {
+  const handleImageFile = async (file) => {
     if (!file || !file.type.startsWith('image/')) return;
-    compressImage(file, (compressedDataUrl) => {
+    try {
+      const compressedDataUrl = await compressImageToDataUrl(file);
       setFormData(prev => ({ ...prev, imageUrl: compressedDataUrl }));
-    });
+    } catch (err) {
+      console.error('Failed to compress main image:', err);
+    }
   };
 
-  const handleGalleryImageFile = (file) => {
+  const handleGalleryImageFile = async (file) => {
     if (!file || !file.type.startsWith('image/')) return;
-    compressImage(file, (compressedDataUrl) => {
-      setFormData(prev => ({ 
-        ...prev, 
-        galleryImages: [...prev.galleryImages, compressedDataUrl] 
+    try {
+      const compressedDataUrl = await compressImageToDataUrl(file, 640, 0.62);
+      setFormData(prev => ({
+        ...prev,
+        galleryImages: [...prev.galleryImages, compressedDataUrl]
       }));
-    });
+    } catch (err) {
+      console.error('Failed to compress gallery image:', err);
+    }
   };
 
   const removeGalleryImage = (index) => {
@@ -215,8 +193,9 @@ function ProductForm({ product, onClose }) {
     files.forEach(file => handleGalleryImageFile(file));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
 
     let finalStock = parseInt(formData.stock, 10) || 0;
     let finalRealPrice = parseFloat(formData.realPrice) || 0;
@@ -271,13 +250,29 @@ function ProductForm({ product, onClose }) {
       requiresSpecification: Boolean(formData.requiresSpecification)
     };
 
-    if (product) {
-      updateProduct(product.id, formattedData);
-    } else {
-      addProduct(formattedData);
+    try {
+      setIsSaving(true);
+      assertFirestoreDocumentSize(formattedData);
+      if (product) {
+        await updateProduct(product.id, formattedData);
+      } else {
+        await addProduct(formattedData);
+      }
+      onClose();
+    } catch (err) {
+      console.error('Failed to save product:', err);
+      if (err?.code === 'FIRESTORE_DOC_TOO_LARGE') {
+        alert(
+          isAr
+            ? 'حجم بيانات المنتج والصور يتجاوز حد Firestore المسموح (1 ميجابايت). يرجى تقليل عدد صور المعرض.'
+            : err.message
+        );
+      } else {
+        alert(isAr ? 'فشل حفظ المنتج.' : 'Failed to save product.');
+      }
+    } finally {
+      setIsSaving(false);
     }
-    
-    onClose();
   };
 
   return (
@@ -678,12 +673,14 @@ function ProductForm({ product, onClose }) {
           </div>
 
           <div className="modal-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSaving}>
               {isAr ? 'إلغاء' : 'Cancel'}
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" disabled={isSaving}>
               <Save size={18} />
-              {product ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'إضافة المنتج' : 'Add Product')}
+              {isSaving
+                ? (isAr ? 'جاري الرفع والحفظ...' : 'Uploading & Saving...')
+                : (product ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'إضافة المنتج' : 'Add Product'))}
             </button>
           </div>
         </form>

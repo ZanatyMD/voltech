@@ -19,8 +19,7 @@ import {
   Wallet,
   FileSpreadsheet
 } from 'lucide-react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { fetchPartnersSettings, savePartnersSettings } from '../../services/partnerService';
 import { useLanguage } from '../../context/LanguageContext';
 import * as XLSX from 'xlsx';
 import {
@@ -73,24 +72,18 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     date: new Date().toISOString().split('T')[0]
   });
 
-  // Load partners and expenses from Firestore
+  // Load partners and expenses via partnerService
   useEffect(() => {
-    const fetchPartnersSettings = async () => {
+    const loadPartnersSettings = async () => {
       try {
-        const docRef = doc(db, 'settings', 'partners');
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          if (Array.isArray(data.partnersList) && data.partnersList.length > 0) {
-            setPartners(data.partnersList);
-          } else {
-            initDefaultPartners();
-          }
-          if (Array.isArray(data.expensesList)) {
-            setExpenses(data.expensesList);
-          }
+        const data = await fetchPartnersSettings();
+        if (Array.isArray(data.partnersList) && data.partnersList.length > 0) {
+          setPartners(data.partnersList);
         } else {
           initDefaultPartners();
+        }
+        if (Array.isArray(data.expensesList)) {
+          setExpenses(data.expensesList);
         }
       } catch (err) {
         console.error("Error fetching partners settings: ", err);
@@ -100,7 +93,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
       }
     };
 
-    fetchPartnersSettings();
+    loadPartnersSettings();
   }, []);
 
   const initDefaultPartners = async () => {
@@ -110,10 +103,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
     ];
     setPartners(defaultPartners);
     try {
-      await setDoc(doc(db, 'settings', 'partners'), {
-        partnersList: defaultPartners,
-        expensesList: []
-      }, { merge: true });
+      await savePartnersSettings(defaultPartners, []);
     } catch (e) {
       console.error("Failed to seed default partners", e);
     }
@@ -121,10 +111,7 @@ export default function IncomeTab({ orders = [], projectOrders = [], products = 
 
   const savePartnersToFirestore = async (newPartners, newExpenses) => {
     try {
-      await setDoc(doc(db, 'settings', 'partners'), {
-        partnersList: newPartners,
-        expensesList: newExpenses
-      }, { merge: true });
+      await savePartnersSettings(newPartners, newExpenses);
     } catch (e) {
       console.error("Failed to persist partners data", e);
       alert(isAr ? "فشل حفظ البيانات في قاعدة البيانات" : "Failed to save partners data to Firestore");

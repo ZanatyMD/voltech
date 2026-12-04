@@ -9,7 +9,7 @@ function AdminLogin() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   
-  const { login, loading } = useAuth();
+  const { login, logout, loading } = useAuth();
   const navigate = useNavigate();
 
   const handleLogin = async (e) => {
@@ -18,6 +18,11 @@ function AdminLogin() {
     
     const result = await login(username, password);
     if (result.success) {
+      if (result.user?.role !== 'admin') {
+        await logout();
+        setError('Admin privileges required');
+        return;
+      }
       navigate('/admin/dashboard');
     } else {
       setError(result.error);

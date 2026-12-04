@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProducts } from '../context/ProductContext';
 import ProductCard from './ProductCard';
-import { Filter, Search, Loader, Package, SlidersHorizontal, ChevronDown, Check } from 'lucide-react';
+import { Filter, Search, Loader, Package, SlidersHorizontal, ChevronDown, Check, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLanguage } from '../context/LanguageContext';
 import { smartSearch } from '../utils/search';
@@ -40,15 +40,24 @@ function ProductGrid() {
   const [searchParams, setSearchParams] = useSearchParams();
   const searchQuery = searchParams.get('search') || '';
 
-  // Close dropdown menu on click outside
+  // Close dropdown menu on click outside or Escape key
   useEffect(() => {
     function handleClickOutside(e) {
       if (categoryMenuRef.current && !categoryMenuRef.current.contains(e.target)) {
         setIsCategoryMenuOpen(false);
       }
     }
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setIsCategoryMenuOpen(false);
+      }
+    }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const filteredProducts = products.filter(product => {
@@ -99,15 +108,29 @@ function ProductGrid() {
                 setSearchParams(searchParams, { replace: true });
               }}
             />
+            {searchQuery && (
+              <button
+                type="button"
+                className="grid-search-clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  searchParams.delete('search');
+                  setSearchParams(searchParams, { replace: true });
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
           </div>
 
           <div className="category-dropdown-wrapper" ref={categoryMenuRef}>
             <motion.button
               type="button"
               className={`category-toggle-btn ${activeCategory !== 'All' ? 'active' : ''}`}
+              aria-expanded={isCategoryMenuOpen}
               onClick={() => setIsCategoryMenuOpen(prev => !prev)}
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.96 }}
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
             >
               <SlidersHorizontal size={18} className="category-icon-dash" />
               <span className="category-btn-text">
@@ -190,17 +213,11 @@ function ProductGrid() {
             </div>
           </>
         ) : filteredProducts.length > 0 ? (
-          <motion.div 
-            className="product-grid" 
-            ref={gridRef}
-            layout
-          >
-            <AnimatePresence mode="popLayout">
-              {filteredProducts.map((product, index) => (
-                <ProductCard key={product.id} product={product} index={index} />
-              ))}
-            </AnimatePresence>
-          </motion.div>
+          <div className="product-grid" ref={gridRef}>
+            {filteredProducts.map((product, index) => (
+              <ProductCard key={product.id} product={product} index={index} />
+            ))}
+          </div>
         ) : (
           <motion.div
             className="no-products"

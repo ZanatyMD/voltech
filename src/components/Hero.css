@@ -334,10 +334,15 @@
 .icon-2 { bottom: 20%; right: 20%; animation-delay: 2s; }
 
 @media (max-width: 900px) {
+  .hero {
+    margin-top: calc(-1 * (var(--navbar-height) + 42px));
+    padding-top: calc(var(--navbar-height) + 64px);
+    padding-bottom: 40px;
+  }
   .hero-content {
     flex-direction: column;
     text-align: center;
-    padding-top: 60px;
+    padding-top: 24px;
   }
   .hero-desc-cyber {
     border-left: none;

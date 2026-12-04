@@ -2,31 +2,27 @@
 .cart-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(7, 8, 13, 0.6);
+  background: rgba(7, 8, 13, 0.62);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   z-index: 2000;
-  animation: fadeIn 0.3s ease;
 }
 
 .cart-drawer {
   position: fixed;
   top: 0;
-  right: -420px;
+  right: 0;
   width: 100%;
   max-width: 420px;
   height: 100vh;
+  height: 100dvh;
   background: var(--bg-secondary);
   box-shadow: -5px 0 30px rgba(0, 0, 0, 0.4);
   z-index: 2001;
   display: flex;
   flex-direction: column;
-  transition: right 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   border-left: 1px solid var(--border-color);
-}
-
-.cart-drawer.open {
-  right: 0;
+  will-change: transform;
 }
 
 .cart-header {
@@ -313,7 +309,6 @@
 @media (max-width: 480px) {
   .cart-drawer {
     max-width: 100%;
-    right: -100%;
   }
   .cart-header {
     padding: 18px 16px;

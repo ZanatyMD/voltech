@@ -439,7 +439,7 @@
 /* Responsiveness */
 @media (max-width: 768px) {
   .projects-page {
-    padding: 24px 16px 60px;
+    padding: 24px 14px 60px;
   }
   .projects-main-title {
     font-size: 1.8rem;
@@ -449,7 +449,7 @@
     gap: 14px;
   }
   .projects-form-card {
-    padding: 20px;
+    padding: 20px 16px;
   }
   .project-success-card {
     padding: 24px 16px;

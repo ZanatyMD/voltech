@@ -7,29 +7,28 @@ import './Footer.css';
 const footerContainerVariants = {
   hidden: {},
   visible: {
-    transition: { staggerChildren: 0.1, delayChildren: 0.1 },
+    transition: { staggerChildren: 0.06, delayChildren: 0.05 },
   },
 };
 
 const footerItemVariants = {
-  hidden: { opacity: 0, y: 25 },
+  hidden: { opacity: 0, y: 14 },
   visible: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] },
+    transition: { duration: 0.32, ease: [0.16, 1, 0.3, 1] },
   },
 };
 
 const socialVariants = {
-  hidden: { opacity: 0, scale: 0 },
+  hidden: { opacity: 0, scale: 0.8 },
   visible: (i) => ({
     opacity: 1,
     scale: 1,
     transition: {
-      delay: 0.3 + i * 0.1,
-      type: 'spring',
-      stiffness: 300,
-      damping: 15,
+      delay: 0.1 + i * 0.05,
+      duration: 0.22,
+      ease: [0.16, 1, 0.3, 1],
     },
   }),
 };
@@ -94,6 +93,9 @@ function Footer() {
             <h4>{t.footer_quick_links}</h4>
             <ul>
               <li><Link to="/">{t.footer_home}</Link></li>
+              <li><Link to="/shop">{t.nav_products || 'Shop'}</Link></li>
+              <li><Link to="/projects">{t.nav_projects || 'Projects'}</Link></li>
+              <li><Link to="/delivery-info">{t.chat_delivery || 'Delivery Info'}</Link></li>
               <li><Link to="/about">{t.footer_about}</Link></li>
             </ul>
           </div>

@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useCart } from '../context/CartContext';
 import { useOrders } from '../context/OrderContext';
-import { useProducts } from '../context/ProductContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useOverlayBehavior } from '../hooks/useBodyScrollLock';
 import { showToast } from './Toast';
 import { X, Minus, Plus, Trash2, Send, Loader, CheckCircle, Download } from 'lucide-react';
 import { generateInvoicePDF } from '../utils/generateInvoicePDF';
@@ -15,7 +16,6 @@ import './CartDrawer.css';
 function CartDrawer() {
   const { cartItems, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, updateCustomSpecification, cartTotal, clearCart } = useCart();
   const { addOrder, damiettaShippingFee } = useOrders();
-  const { deductStockForItems } = useProducts();
   const { user } = useAuth();
   const { t, isArabic } = useLanguage();
   
@@ -34,10 +34,23 @@ function CartDrawer() {
 
   useEffect(() => {
     if (user && user.role !== 'admin') {
+      setCustomerName((prev) => prev || user.name || '');
+      setCustomerPhone((prev) => prev || user.phone || '');
+    } else if (!user) {
       setCustomerName('');
-      setCustomerPhone(user.username);
+      setCustomerPhone('');
     }
-  }, [user]);
+  }, [user, isCartOpen]);
+
+  const handleCloseOverlay = useCallback(() => {
+    if (showThankYou) {
+      setShowThankYou(false);
+    } else if (isCartOpen) {
+      setIsCartOpen(false);
+    }
+  }, [showThankYou, isCartOpen, setIsCartOpen]);
+
+  useOverlayBehavior(isCartOpen || showThankYou, handleCloseOverlay);
 
   // Name filter: only letters, spaces, and Arabic characters
   const handleNameChange = (e) => {
@@ -52,8 +65,6 @@ function CartDrawer() {
       setCustomerPhone(value);
     }
   };
-
-  if (!isCartOpen && !showThankYou && !isAuthModalOpen) return null;
 
   const safeDamiettaFee = typeof damiettaShippingFee === 'number' && !isNaN(damiettaShippingFee) 
     ? damiettaShippingFee 
@@ -111,6 +122,7 @@ function CartDrawer() {
         customerName,
         customerPhone,
         isDelivery,
+        deliveryType,
         deliveryZone: isDelivery ? (deliveryType === 'damietta' ? 'New Damietta' : 'Outside New Damietta') : 'Store Pickup',
         deliveryLocation: isDelivery ? deliveryLocation : 'Store Pickup',
         deliveryFee: currentDeliveryFee,
@@ -127,14 +139,10 @@ function CartDrawer() {
           price: item.currentPrice,
           quantity: item.quantity
         })),
-        total: finalOrderTotal,
-        stockDeducted: true,
-        stockRestored: false
+        total: finalOrderTotal
       };
-      
-      // Auto-reduce stock for main product and specific variants
-      await deductStockForItems(cartItems);
 
+      // Stock validation, price verification, and stock deduction happen atomically on the server
       const createdOrder = await addOrder(orderData);
       setPlacedOrder(createdOrder);
 
@@ -154,8 +162,8 @@ function CartDrawer() {
       setIsCartOpen(false);
       
       clearCart();
-      setCustomerName('');
-      setCustomerPhone('');
+      setCustomerName(user?.name || '');
+      setCustomerPhone(user?.phone || '');
       setDeliveryLocation('');
       setIsDelivery(false);
       setPaymentMethod('cash');
@@ -191,9 +199,24 @@ function CartDrawer() {
       />
 
       {/* Thank You Modal */}
-      {showThankYou && (
-        <div className="thankyou-overlay" onClick={handleCloseThankYou}>
-          <div className="thankyou-modal thankyou-modal-payment" onClick={e => e.stopPropagation()}>
+      <AnimatePresence>
+        {showThankYou && (
+          <motion.div
+            className="thankyou-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={handleCloseThankYou}
+          >
+            <motion.div
+              className="thankyou-modal thankyou-modal-payment"
+              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 16 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              onClick={e => e.stopPropagation()}
+            >
             <div className="thankyou-icon">
               <CheckCircle size={40} />
             </div>
@@ -355,21 +378,39 @@ function CartDrawer() {
             <button className="btn btn-secondary" style={{ marginTop: '10px', width: '100%' }} onClick={handleCloseThankYou}>
               {t.thankyou_continue}
             </button>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Cart Drawer */}
-      {isCartOpen && (
-        <>
-          <div className="cart-overlay" onClick={() => setIsCartOpen(false)}></div>
-          <div className={`cart-drawer ${isCartOpen ? 'open' : ''}`}>
-            <div className="cart-header">
-              <h2>{t.cart_title}</h2>
-              <button className="btn-icon close-cart" onClick={() => setIsCartOpen(false)}>
-                <X size={24} />
-              </button>
-            </div>
+      <AnimatePresence>
+        {isCartOpen && (
+          <>
+            <motion.div
+              className="cart-overlay"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setIsCartOpen(false)}
+            />
+            <motion.div
+              className="cart-drawer open"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t.cart_title}
+              initial={{ x: isArabic ? '-100%' : '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: isArabic ? '-100%' : '100%' }}
+              transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <div className="cart-header">
+                <h2>{t.cart_title}</h2>
+                <button type="button" className="btn-icon close-cart" aria-label="Close cart" onClick={() => setIsCartOpen(false)}>
+                  <X size={24} />
+                </button>
+              </div>
 
             <div className="cart-items">
               {cartItems.length === 0 ? (
@@ -415,11 +456,11 @@ function CartDrawer() {
                               style={{
                                 width: '100%',
                                 fontSize: '0.78rem',
-                                padding: '4px 8px',
-                                background: 'rgba(0,0,0,0.4)',
+                                padding: '5px 8px',
+                                background: 'var(--bg-input)',
                                 border: !item.customSpecification ? '1px solid rgba(245, 200, 66, 0.6)' : '1px solid rgba(126, 200, 67, 0.3)',
                                 borderRadius: '6px',
-                                color: '#fff',
+                                color: 'var(--text-primary)',
                                 outline: 'none'
                               }}
                             />
@@ -658,9 +699,10 @@ function CartDrawer() {
                 )}
               </div>
             )}
-          </div>
-        </>
-      )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </>
   );
 }

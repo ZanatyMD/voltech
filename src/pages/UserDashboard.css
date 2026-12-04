@@ -1,5 +1,5 @@
 .user-dashboard {
-  padding: 120px 0 40px 0;
+  padding: 40px 0 60px 0;
   min-height: calc(100vh - 200px);
 }
 
@@ -223,7 +223,10 @@
 /* Mobile responsive */
 @media (max-width: 768px) {
   .user-dashboard {
-    padding-top: 220px !important;
+    padding-top: 28px !important;
+  }
+  .user-order-card {
+    padding: 18px 16px;
   }
   .order-stepper::before {
     left: 20px;

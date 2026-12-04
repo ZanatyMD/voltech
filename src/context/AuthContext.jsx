@@ -1,109 +1,114 @@
-import { createContext, useContext, useState } from 'react';
-import { db } from '../firebase';
-import { collection, query, where, getDocs, addDoc } from 'firebase/firestore';
-import bcrypt from 'bcryptjs';
+import { createContext, useContext, useEffect, useState } from 'react';
+import {
+  clearPendingVerification,
+  loginCustomer as loginCustomerAccount,
+  loginWithCredentials,
+  logoutUser,
+  registerCustomer as registerCustomerAccount,
+  resendCustomerVerification,
+  subscribeToAuthState,
+} from '../services/authService';
 
 const AuthContext = createContext();
 
-// Admin credentials (hardcoded - only visible in source code)
-const ADMIN_USERNAME = 'voltech.da';
-const ADMIN_PASSWORD = 'VoltechMK26$';
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const saved = sessionStorage.getItem('voltech-user');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    const unsubscribe = subscribeToAuthState((nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Admin login (/admin/login)
   const login = async (username, password) => {
     setLoading(true);
-    
-    // Admin override
-    if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
-      const adminUser = { username, role: 'admin', name: 'Admin' };
-      setUser(adminUser);
-      sessionStorage.setItem('voltech-user', JSON.stringify(adminUser));
-      setLoading(false);
-      return { success: true };
-    }
-    
     try {
-      // Check Firestore for user
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('username', '==', username));
-      const querySnapshot = await getDocs(q);
-      
-      if (querySnapshot.empty) {
-        setLoading(false);
-        return { success: false, error: 'User not found' };
-      }
-      
-      const userDoc = querySnapshot.docs[0];
-      const userData = userDoc.data();
-      
-      const isPasswordValid = await bcrypt.compare(password, userData.passwordHash);
-      if (isPasswordValid) {
-        const loggedInUser = { id: userDoc.id, username, role: userData.role || 'user' };
-        setUser(loggedInUser);
-        sessionStorage.setItem('voltech-user', JSON.stringify(loggedInUser));
-        setLoading(false);
-        return { success: true };
-      } else {
-        setLoading(false);
-        return { success: false, error: 'Invalid password' };
-      }
+      const authenticatedUser = await loginWithCredentials(username, password);
+      setUser(authenticatedUser);
+      return { success: true, user: authenticatedUser };
     } catch (error) {
-      console.error("Login error:", error);
+      console.error('Login error:', error);
+      return { success: false, error: error.message || 'Authentication failed' };
+    } finally {
       setLoading(false);
-      return { success: false, error: 'Login failed due to network error' };
     }
   };
 
-  const register = async (username, password) => {
+  // Customer registration (Firebase Auth Email/Password + Email Verification + Firestore profile)
+  const registerCustomer = async ({ name, email, password, phone }) => {
     setLoading(true);
     try {
-      // Check if username already exists
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('username', '==', username));
-      const querySnapshot = await getDocs(q);
-      
-      if (!querySnapshot.empty) {
-        setLoading(false);
-        return { success: false, error: 'Username already taken' };
-      }
-      
-      // Hash password and save
-      const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash(password, salt);
-      
-      const newUserRef = await addDoc(collection(db, 'users'), {
-        username,
-        passwordHash,
-        role: 'user',
-        createdAt: new Date().toISOString()
-      });
-      
-      const newUser = { id: newUserRef.id, username, role: 'user' };
-      setUser(newUser);
-      sessionStorage.setItem('voltech-user', JSON.stringify(newUser));
-      
-      setLoading(false);
-      return { success: true };
+      const res = await registerCustomerAccount({ name, email, password, phone });
+      setUser(null);
+      return res;
     } catch (error) {
-      console.error("Registration error:", error);
+      console.error('Customer registration error:', error);
+      return { success: false, error: error.message || 'Registration failed' };
+    } finally {
       setLoading(false);
-      return { success: false, error: 'Registration failed due to network error' };
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    sessionStorage.removeItem('voltech-user');
+  // Customer login (Firebase Auth Email/Password + emailVerified enforcement)
+  const loginCustomer = async ({ email, password }) => {
+    setLoading(true);
+    try {
+      const customerUser = await loginCustomerAccount({ email, password });
+      setUser(customerUser);
+      return { success: true, user: customerUser };
+    } catch (error) {
+      console.error('Customer login error:', error);
+      return {
+        success: false,
+        needsVerification: error?.code === 'EMAIL_NOT_VERIFIED',
+        email: error?.email || email,
+        error: error.message || 'Login failed',
+      };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendVerificationEmail = async () => {
+    setLoading(true);
+    try {
+      await resendCustomerVerification();
+      return { success: true };
+    } catch (error) {
+      console.error('Resend verification error:', error);
+      return { success: false, error: error.message || 'Failed to resend verification email' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await logoutUser();
+    } finally {
+      setUser(null);
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        registerCustomer,
+        loginCustomer,
+        resendVerificationEmail,
+        clearPendingVerification,
+        logout,
+        loading,
+        authReady,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

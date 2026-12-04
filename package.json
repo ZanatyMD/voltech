@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:server": "node --watch server/index.js",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server/index.js"
   },
   "devDependencies": {
     "typescript": "~6.0.2",
@@ -16,12 +18,12 @@
     "bcryptjs": "^3.0.3",
     "express": "^5.2.1",
     "firebase": "^12.12.1",
+    "firebase-admin": "^13.0.0",
     "framer-motion": "^12.38.0",
     "jsbarcode": "^3.12.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
     "lucide-react": "^1.11.0",
-    "puppeteer": "^24.42.0",
     "react-barcode": "^1.6.1",
     "react-router-dom": "^7.14.2",
     "xlsx": "^0.18.5"
