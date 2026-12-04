@@ -208,6 +208,16 @@ const ar = {
   user_start_shopping: 'ابدأ التسوق',
   user_payment_label: 'الدفع:',
   user_download_receipt: 'تحميل الفاتورة',
+  user_step_placed: 'تم الطلب',
+  user_step_processing: 'قيد التجهيز',
+  user_step_shipped: 'تم الشحن',
+  user_step_delivered: 'تم التسليم',
+  user_delay_title: 'تأخير في الطلب',
+  user_delay_desc: 'الطلب قد يستغرق وقتاً أطول قليلاً من المعتاد، شكراً لصبرك!',
+  user_order_cancelled: 'تم إلغاء الطلب',
+  user_order_returned: 'تم إرجاع الطلب',
+  user_cancel_order: 'إلغاء الطلب',
+  user_cannot_cancel: 'لا يمكن إلغاء الطلب بعد الشحن أو التسليم',
 
   // Checkout Confirmation
   checkout_confirm_title: 'تأكيد الطلب',

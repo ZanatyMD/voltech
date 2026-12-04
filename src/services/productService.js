@@ -1,9 +1,6 @@
 import {
   collection,
   onSnapshot,
-  setDoc,
-  updateDoc,
-  deleteDoc,
   doc,
   runTransaction,
 } from 'firebase/firestore';
@@ -95,18 +92,20 @@ export async function createProduct(productData) {
     ...cleanFields
   } = productData;
 
-  const docRef = doc(collection(db, 'products'));
   const media = await resolveProductMedia(cleanFields, null);
   const newProductData = {
     ...cleanFields,
     ...media,
     sku: cleanFields.sku || Math.floor(10000000 + Math.random() * 90000000).toString(),
-    createdAt: new Date().toISOString(),
   };
 
   assertFirestoreDocumentSize(newProductData);
-  await setDoc(docRef, newProductData);
-  return { id: docRef.id, ...newProductData };
+  const res = await apiRequest('/admin/products', {
+    method: 'POST',
+    body: newProductData,
+    requireAuthToken: true,
+  });
+  return res.product;
 }
 
 export async function updateProductById(id, updates, existingProduct = null) {
@@ -128,15 +127,22 @@ export async function updateProductById(id, updates, existingProduct = null) {
   const finalUpdates = {
     ...cleanUpdates,
     ...mediaPatch,
-    updatedAt: new Date().toISOString(),
   };
 
   assertFirestoreDocumentSize({ ...(existingProduct || {}), ...finalUpdates });
-  await updateDoc(doc(db, 'products', String(id)), finalUpdates);
+  const res = await apiRequest(`/admin/products/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: finalUpdates,
+    requireAuthToken: true,
+  });
+  return res.product;
 }
 
 export async function deleteProductById(id, existingProduct = null) {
-  await deleteDoc(doc(db, 'products', String(id)));
+  await apiRequest(`/admin/products/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requireAuthToken: true,
+  });
 
   // Safely ignore non-Storage images (Data URLs / external URLs / empty paths)
   if (existingProduct?.imagePath || existingProduct?.imageUrl) {

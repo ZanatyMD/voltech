@@ -208,6 +208,16 @@ const en = {
   user_start_shopping: 'Start Shopping',
   user_payment_label: 'Payment:',
   user_download_receipt: 'Download Receipt',
+  user_step_placed: 'Placed',
+  user_step_processing: 'Processing',
+  user_step_shipped: 'Shipped',
+  user_step_delivered: 'Delivered',
+  user_delay_title: 'Order Delayed',
+  user_delay_desc: 'Your order is taking slightly longer than expected. Thank you for your patience!',
+  user_order_cancelled: 'Order Cancelled',
+  user_order_returned: 'Order Returned',
+  user_cancel_order: 'Cancel Order',
+  user_cannot_cancel: 'Shipped or delivered orders cannot be cancelled',
 
   // Checkout Confirmation
   checkout_confirm_title: 'Confirm Your Order',

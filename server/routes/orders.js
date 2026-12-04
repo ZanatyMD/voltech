@@ -312,8 +312,20 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res) => {
         (totals.itemsSubtotal - totals.discountAmount + totals.deliveryFee + explicitPaymentFee) * 100
       ) / 100;
 
+      const useCustomTotal = Boolean(updates.useCustomTotal) && updates.total !== undefined;
+      const resolvedTotal = useCustomTotal
+        ? Number(updates.total)
+        : (updates.total !== undefined &&
+          updates.items === undefined &&
+          updates.discountPercent === undefined &&
+          updates.deliveryFee === undefined
+            ? Number(updates.total)
+            : finalTotal);
+
+      const { useCustomTotal: _ignoredFlag, ...cleanUpdates } = updates;
+
       const patchData = {
-        ...updates,
+        ...cleanUpdates,
         status: nextStatus,
         items: nextItems,
         isDelivery,
@@ -322,9 +334,7 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res) => {
         discountAmount: totals.discountAmount,
         itemsSubtotal: totals.itemsSubtotal,
         paymentFee: explicitPaymentFee,
-        total: updates.total !== undefined && updates.items === undefined && updates.discountPercent === undefined && updates.deliveryFee === undefined
-          ? Number(updates.total)
-          : finalTotal,
+        total: resolvedTotal,
         stockDeducted,
         stockRestored,
         updatedAt: new Date().toISOString(),

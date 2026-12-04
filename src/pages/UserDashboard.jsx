@@ -4,12 +4,13 @@ import { useOrders } from '../context/OrderContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { useOverlayBehavior } from '../hooks/useBodyScrollLock';
+import { showToast } from '../components/Toast';
 import { Package, Clock, Truck, CheckCircle, XCircle, ShoppingBag, Download, FolderKanban, Sparkles } from 'lucide-react';
 import { generateInvoicePDF, generateProjectInvoicePDF } from '../utils/generateInvoicePDF';
 import './UserDashboard.css';
 
 export default function UserDashboard() {
-  const { user } = useAuth();
+  const { user, authReady } = useAuth();
   const { orders, projectOrders, cancelOrder } = useOrders();
   const { t, isArabic, lang } = useLanguage();
   const isAr = Boolean(isArabic || lang === 'ar' || document.documentElement.dir === 'rtl');
@@ -29,12 +30,12 @@ export default function UserDashboard() {
   useOverlayBehavior(Boolean(cancellingOrderId), closeCancelModal);
 
   useEffect(() => {
-    if (!user) {
+    if (authReady && !user) {
       navigate('/');
     }
-  }, [user, navigate]);
+  }, [authReady, user, navigate]);
 
-  if (!user) return null;
+  if (!authReady || !user) return null;
 
   const handleCancelClick = (orderId) => {
     setCancellingOrderId(orderId);
@@ -47,9 +48,11 @@ export default function UserDashboard() {
     try {
       setIsCancelling(true);
       await cancelOrder(cancellingOrderId, cancelReason.trim() || 'No reason provided');
+      showToast(isAr ? 'تم إلغاء الطلب وإرجاع القطع للمخزون' : 'Order cancelled successfully', 'success');
       setCancellingOrderId(null);
     } catch (err) {
       console.error('Failed to cancel order:', err);
+      showToast(err?.message || (isAr ? 'تعذر إلغاء الطلب. حاول مرة أخرى.' : 'Failed to cancel order. Please try again.'), 'error');
     } finally {
       setIsCancelling(false);
     }
@@ -80,11 +83,35 @@ export default function UserDashboard() {
 
   const totalOrdersCount = (orders?.length || 0) + (projectOrders?.length || 0);
 
-  const renderStoreOrderCard = (order) => (
+  const getOrderStatusLabel = (status) => {
+    const normalized = status === 'Completed' ? 'Delivered' : status === 'With Delivery Guy' ? 'Shipped' : (status || 'Pending');
+    if (!isAr) return normalized;
+    const arMap = {
+      Pending: 'قيد الانتظار',
+      Delayed: 'متأخر قليلاً',
+      Processing: 'قيد التجهيز',
+      Shipped: 'تم الشحن',
+      Delivered: 'تم التسليم',
+      Cancelled: 'ملغي',
+      Returned: 'مرتجع',
+    };
+    return arMap[normalized] || normalized;
+  };
+
+  const renderStoreOrderCard = (order) => {
+    const normalizedStatus = order.status === 'Completed' ? 'Delivered' : order.status === 'With Delivery Guy' ? 'Shipped' : (order.status || 'Pending');
+    const canCancel = ['Pending', 'Delayed', 'Processing'].includes(normalizedStatus);
+
+    return (
     <div className="user-order-card" key={order.id} style={{ marginBottom: '20px' }}>
       <div className="user-order-header">
         <div className="order-id-date">
-          <span className="order-id">Order #{order.orderNumber || order.id.slice(-6).toUpperCase()}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span className="order-id">Order #{order.orderNumber || order.id.slice(-6).toUpperCase()}</span>
+            <span className={`user-status-pill ${normalizedStatus.toLowerCase()}`}>
+              {getOrderStatusLabel(order.status)}
+            </span>
+          </div>
           <span className="order-date">{new Date(order.orderDate).toLocaleString()}</span>
           <span style={{
             fontSize: '0.72rem',
@@ -100,7 +127,7 @@ export default function UserDashboard() {
           </span>
         </div>
         <div className="order-total-price">
-          {t.egp} {order.total.toFixed(2)}
+          {t.egp} {Number(order.total || 0).toFixed(2)}
         </div>
       </div>
 
@@ -197,14 +224,15 @@ export default function UserDashboard() {
         <button 
           className="btn-cancel"
           onClick={() => handleCancelClick(order.id)}
-          disabled={order.status !== 'Pending' && order.status !== 'Delayed' && order.status !== 'Processing'}
-          title={order.status !== 'Pending' && order.status !== 'Delayed' && order.status !== 'Processing' ? 'Cannot cancel shipped orders' : ''}
+          disabled={!canCancel}
+          title={!canCancel ? (t.user_cannot_cancel || 'Cannot cancel shipped or delivered orders') : ''}
         >
-          Cancel Order
+          {t.user_cancel_order || 'Cancel Order'}
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   const renderProjectCard = (project) => {
     const isPriced = project.price && Number(project.price) > 0;

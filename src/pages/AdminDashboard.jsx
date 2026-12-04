@@ -23,6 +23,7 @@ import {
 } from '../utils/costCalculator';
 import IncomeTab from '../components/admin/IncomeTab';
 import { useLanguage } from '../context/LanguageContext';
+import { showToast } from '../components/Toast';
 import { subscribeToPartnersSettings } from '../services/partnerService';
 import { compressImageToDataUrl, assertFirestoreDocumentSize } from '../services/storageService';
 import './AdminDashboard.css';
@@ -61,6 +62,7 @@ function AdminDashboard() {
   const [orderDiscountInputs, setOrderDiscountInputs] = useState({});
   const [partnerSelections, setPartnerSelections] = useState({});
   const [partnersList, setPartnersList] = useState([]);
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
 
   useEffect(() => {
     const unsub = subscribeToPartnersSettings((data) => {
@@ -197,8 +199,14 @@ function AdminDashboard() {
 
   const handleAddCategory = async () => {
     if (!newCategoryName.trim()) return;
-    await addCategory(newCategoryName);
-    setNewCategoryName('');
+    try {
+      await addCategory(newCategoryName);
+      setNewCategoryName('');
+      showToast(isAr ? 'تمت إضافة القسم' : 'Category added', 'success');
+    } catch (err) {
+      console.error('Failed to add category:', err);
+      showToast(err?.message || 'Failed to add category.', 'error');
+    }
   };
 
   const handleStartEditCategory = (cat) => {
@@ -210,8 +218,9 @@ function AdminDashboard() {
     if (!editCategoryName.trim() || !editingCategory) return;
     try {
       await updateCategory(editingCategory, editCategoryName);
+      showToast(isAr ? 'تم تحديث القسم' : 'Category updated', 'success');
     } catch (e) {
-      alert('Failed to rename category.');
+      showToast(e?.message || 'Failed to rename category.', 'error');
     }
     setEditingCategory(null);
     setEditCategoryName('');
@@ -223,20 +232,26 @@ function AdminDashboard() {
   };
 
   const handleStatusChange = async (order, newStatus) => {
+    if (updatingOrderId === order.id) return;
     try {
+      setUpdatingOrderId(order.id);
       await updateOrderStatus(order.id, newStatus);
+      showToast(isAr ? `تم تحديث حالة الطلب إلى ${newStatus}` : `Order status updated to ${newStatus}`, 'success');
     } catch (err) {
       console.error("Failed to update status:", err);
-      alert("Failed to update order status.");
+      showToast(err?.message || "Failed to update order status.", 'error');
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
   const handleCompleteOrder = async (order) => {
     try {
       await updateOrder(order.id, { status: 'Delivered' });
+      showToast(isAr ? 'تم تسليم الطلب' : 'Order marked as Delivered', 'success');
     } catch (error) {
       console.error("Failed to complete order:", error);
-      alert("Failed to complete order.");
+      showToast(error?.message || "Failed to complete order.", 'error');
     }
   };
 
@@ -245,16 +260,16 @@ function AdminDashboard() {
       if (originalOrder.isNew || !originalOrder.id) {
         await addOrder(updatedData);
         setEditingOrder(null);
-        alert(isAr ? "تم إنشاء الطلب بنجاح!" : "Order created successfully!");
+        showToast(isAr ? "تم إنشاء الطلب بنجاح!" : "Order created successfully!", 'success');
         return;
       }
 
       await updateOrder(originalOrder.id, updatedData);
       setEditingOrder(null);
-      alert(isAr ? "تم تعديل الطلب بنجاح!" : "Order updated successfully!");
+      showToast(isAr ? "تم تعديل الطلب بنجاح!" : "Order updated successfully!", 'success');
     } catch (err) {
       console.error("Failed to update order:", err);
-      alert(isAr ? "فشل حفظ تعديلات الطلب." : "Failed to save order changes.");
+      showToast(err?.message || (isAr ? "فشل حفظ تعديلات الطلب." : "Failed to save order changes."), 'error');
     }
   };
 
@@ -597,9 +612,15 @@ function AdminDashboard() {
     setIsFormOpen(true);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm('Are you sure you want to delete this product?')) {
-      deleteProduct(id);
+      try {
+        await deleteProduct(id);
+        showToast(isAr ? 'تم حذف المنتج' : 'Product deleted', 'success');
+      } catch (err) {
+        console.error('Failed to delete product:', err);
+        showToast(err?.message || 'Failed to delete product.', 'error');
+      }
     }
   };
 
@@ -1325,8 +1346,12 @@ function AdminDashboard() {
                     alert("Please enter a valid shipping rate.");
                     return;
                   }
-                  await updateDamiettaShippingFee(val);
-                  alert(`New Damietta shipping rate saved to ${val} EGP!`);
+                  try {
+                    await updateDamiettaShippingFee(val);
+                    showToast(`New Damietta shipping rate saved to ${val} EGP!`, 'success');
+                  } catch (err) {
+                    showToast(err?.message || 'Failed to save shipping rate.', 'error');
+                  }
                 }}
                 style={{ padding: '8px 14px', fontSize: '0.85rem' }}
               >
@@ -1586,6 +1611,7 @@ function AdminDashboard() {
                     <select 
                       className="form-input" 
                       style={{ padding: '4px 8px', fontSize: '0.85rem', width: 'auto', flex: 1 }}
+                      disabled={updatingOrderId === order.id}
                       value={order.status === 'Completed' ? 'Delivered' : order.status === 'With Delivery Guy' ? 'Shipped' : order.status}
                       onChange={(e) => {
                         const newStatus = e.target.value;
@@ -2384,7 +2410,14 @@ function AdminDashboard() {
                               <button className="btn-icon edit" onClick={() => handleStartEditCategory(cat)} title="Edit Category">
                                 <Edit size={16} />
                               </button>
-                              <button className="btn-icon delete" onClick={() => deleteCategory(cat)} title="Delete Category">
+                              <button className="btn-icon delete" onClick={async () => {
+                                try {
+                                  await deleteCategory(cat);
+                                  showToast(isAr ? 'تم حذف القسم' : 'Category deleted', 'success');
+                                } catch (err) {
+                                  showToast(err?.message || 'Failed to delete category.', 'error');
+                                }
+                              }} title="Delete Category">
                                 <Trash2 size={16} />
                               </button>
                             </>

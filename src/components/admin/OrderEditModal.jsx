@@ -152,11 +152,13 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
 
   const [customTotal, setCustomTotal] = useState(order?.total !== undefined ? order.total : calculatedTotal);
   const [useCustomTotal, setUseCustomTotal] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const finalOrderTotal = useCustomTotal ? (parseFloat(customTotal) || 0) : calculatedTotal;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
     if (items.length === 0) {
       alert(isAr ? "يجب إضافة صنف واحد على الأقل للطلب." : "Order must have at least one item.");
       return;
@@ -177,11 +179,17 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
       discountAmount: discountAmountVal,
       itemsSubtotal,
       items,
+      useCustomTotal,
       total: finalOrderTotal,
       updatedAt: new Date().toISOString()
     };
 
-    onSave(order, updatedData, items);
+    try {
+      setIsSaving(true);
+      await onSave(order, updatedData, items);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -713,11 +721,11 @@ function OrderEditModal({ order = {}, products = [], onClose, onSave }) {
 
           {/* Modal Footer */}
           <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSaving}>
               {isAr ? 'إلغاء' : 'Cancel'}
             </button>
-            <button type="submit" className="btn btn-primary">
-              <Save size={18} /> {isNew ? (isAr ? 'حفظ وإنشاء الطلب' : 'Create Order') : (isAr ? 'حفظ تعديلات الطلب' : 'Save Order Changes')}
+            <button type="submit" className="btn btn-primary" disabled={isSaving}>
+              <Save size={18} /> {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isNew ? (isAr ? 'حفظ وإنشاء الطلب' : 'Create Order') : (isAr ? 'حفظ تعديلات الطلب' : 'Save Order Changes'))}
             </button>
           </div>
         </form>

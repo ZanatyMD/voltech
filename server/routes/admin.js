@@ -101,4 +101,125 @@ router.put('/settings/partners', async (req, res) => {
   }
 });
 
+// --- Products CRUD (Admin SDK) ---
+
+router.post('/products', async (req, res) => {
+  try {
+    const data = req.body || {};
+    if (!data.name || !String(data.name).trim()) {
+      return res.status(400).json({ error: 'Product name is required' });
+    }
+
+    const docRef = adminDb.collection('products').doc();
+    const newProduct = {
+      ...data,
+      name: String(data.name).trim(),
+      sku: data.sku || Math.floor(10000000 + Math.random() * 90000000).toString(),
+      createdAt: new Date().toISOString(),
+    };
+
+    await docRef.set(newProduct);
+    return res.status(201).json({ product: { id: docRef.id, ...newProduct } });
+  } catch (error) {
+    console.error('Create product error:', error);
+    return res.status(500).json({ error: error.message || 'Failed to create product' });
+  }
+});
+
+router.patch('/products/:id', async (req, res) => {
+  try {
+    const productId = String(req.params.id);
+    const updates = { ...(req.body || {}), updatedAt: new Date().toISOString() };
+    const ref = adminDb.collection('products').doc(productId);
+    const snap = await ref.get();
+
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Product not found' });
+    }
+
+    await ref.update(updates);
+    return res.json({ product: { id: productId, ...snap.data(), ...updates } });
+  } catch (error) {
+    console.error('Update product error:', error);
+    return res.status(500).json({ error: error.message || 'Failed to update product' });
+  }
+});
+
+router.delete('/products/:id', async (req, res) => {
+  try {
+    await adminDb.collection('products').doc(String(req.params.id)).delete();
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('Delete product error:', error);
+    return res.status(500).json({ error: error.message || 'Failed to delete product' });
+  }
+});
+
+// --- Categories CRUD (Admin SDK) ---
+
+router.post('/categories', async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ error: 'Category name is required' });
+    }
+    await adminDb.collection('categories').doc(name).set({ name });
+    return res.status(201).json({ category: { name } });
+  } catch (error) {
+    console.error('Create category error:', error);
+    return res.status(500).json({ error: 'Failed to create category' });
+  }
+});
+
+router.patch('/categories/:name', async (req, res) => {
+  try {
+    const oldName = decodeURIComponent(req.params.name);
+    const newName = String(req.body?.newName || '').trim();
+    if (!newName || oldName === newName) {
+      return res.status(400).json({ error: 'Valid new category name is required' });
+    }
+
+    const productsSnap = await adminDb
+      .collection('products')
+      .where('category', '==', oldName)
+      .get();
+
+    const ops = [
+      { type: 'set', ref: adminDb.collection('categories').doc(newName), data: { name: newName } },
+      { type: 'delete', ref: adminDb.collection('categories').doc(oldName) },
+      ...productsSnap.docs.map((p) => ({
+        type: 'update',
+        ref: p.ref,
+        data: { category: newName, updatedAt: new Date().toISOString() },
+      })),
+    ];
+
+    for (let i = 0; i < ops.length; i += 450) {
+      const batch = adminDb.batch();
+      for (const op of ops.slice(i, i + 450)) {
+        if (op.type === 'set') batch.set(op.ref, op.data);
+        else if (op.type === 'delete') batch.delete(op.ref);
+        else if (op.type === 'update') batch.update(op.ref, op.data);
+      }
+      await batch.commit();
+    }
+
+    return res.json({ success: true, name: newName });
+  } catch (error) {
+    console.error('Rename category error:', error);
+    return res.status(500).json({ error: 'Failed to rename category' });
+  }
+});
+
+router.delete('/categories/:name', async (req, res) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    await adminDb.collection('categories').doc(name).delete();
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('Delete category error:', error);
+    return res.status(500).json({ error: 'Failed to delete category' });
+  }
+});
+
 export default router;

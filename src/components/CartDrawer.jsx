@@ -232,7 +232,7 @@ function CartDrawer() {
             {thankYouMessage === 'vcash' ? (
               <div className="payment-instructions-box">
                 <img src={vodafoneLogo} alt="Vodafone Cash" className="payment-logo" />
-                <p className="payment-inst-title">{t.pay_vcash_send} <strong>{t.egp} {finalOrderTotal.toFixed(2)}</strong> {t.pay_vcash_via}</p>
+                <p className="payment-inst-title">{t.pay_vcash_send} <strong>{t.egp} {Number(placedOrder?.total ?? finalOrderTotal).toFixed(2)}</strong> {t.pay_vcash_via}</p>
                 <div 
                   className="payment-number-box" 
                   onClick={() => {
@@ -271,7 +271,7 @@ function CartDrawer() {
             ) : thankYouMessage === 'instapay' ? (
               <div className="payment-instructions-box">
                 <img src={instapayLogo} alt="InstaPay" className="payment-logo" />
-                <p className="payment-inst-title">{t.pay_vcash_send} <strong>{t.egp} {finalOrderTotal.toFixed(2)}</strong> {t.pay_instapay_via}</p>
+                <p className="payment-inst-title">{t.pay_vcash_send} <strong>{t.egp} {Number(placedOrder?.total ?? finalOrderTotal).toFixed(2)}</strong> {t.pay_instapay_via}</p>
                 <div 
                   className="payment-number-box"
                   onClick={() => {
