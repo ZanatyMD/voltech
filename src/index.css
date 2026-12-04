@@ -1308,6 +1308,22 @@ textarea:focus-visible {
   color: var(--text-primary);
 }
 
+[data-theme="light"] .auth-google-btn {
+  background: #F8FAFC;
+  border-color: rgba(0, 0, 0, 0.14);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .auth-google-btn:hover:not(:disabled) {
+  background: #F1F5F9;
+  border-color: var(--volt-green);
+}
+
+[data-theme="light"] .auth-divider::before,
+[data-theme="light"] .auth-divider::after {
+  background: rgba(0, 0, 0, 0.1);
+}
+
 [data-theme="light"] .chat-input-container {
   background: #FFFFFF;
   border-color: rgba(0, 0, 0, 0.1);

@@ -14,10 +14,36 @@ function isValidCustomerPhone(raw) {
   return /^01[0125]\d{8}$/.test(cleaned) || /^\+[1-9]\d{7,14}$/.test(cleaned);
 }
 
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.4c-.24 1.26-.96 2.33-2.04 3.04l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.42-.18-2.08H12z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.97-3.45.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64C4.57 19.72 8.01 22 12 22z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M6.3 13.74A5.99 5.99 0 0 1 5.98 12c0-.6.11-1.19.32-1.74V7.62H2.89A9.97 9.97 0 0 0 2 12c0 1.61.39 3.13 1.07 4.38l3.23-2.64z"
+      />
+      <path
+        fill="#4285F4"
+        d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.03 14.74 2 12 2 8.01 2 4.57 4.28 2.89 7.62l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z"
+      />
+    </svg>
+  );
+}
+
 export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
   const {
     loginCustomer,
     registerCustomer,
+    loginWithGoogle,
+    completeGooglePhone,
+    cancelIncompleteGoogleSignIn,
     resendVerificationEmail,
     clearPendingVerification,
     loading,
@@ -31,14 +57,19 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [verificationSentTo, setVerificationSentTo] = useState('');
   const [resendMessage, setResendMessage] = useState('');
+  const [googlePhoneStep, setGooglePhoneStep] = useState(null);
+  const [googlePhoneInput, setGooglePhoneInput] = useState('');
   const { t, isArabic } = useLanguage();
 
+  const isPhoneStepLocked = Boolean(googlePhoneStep);
+
   const handleClose = useCallback(() => {
+    if (isPhoneStepLocked) return;
     clearPendingVerification();
     onClose();
-  }, [clearPendingVerification, onClose]);
+  }, [isPhoneStepLocked, clearPendingVerification, onClose]);
 
-  useOverlayBehavior(isOpen, handleClose);
+  useOverlayBehavior(isOpen, isPhoneStepLocked ? undefined : handleClose);
 
   // Reset transient form state when modal closes
   useEffect(() => {
@@ -48,8 +79,22 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
       setNeedsVerification(false);
       setVerificationSentTo('');
       setResendMessage('');
+      setGooglePhoneStep(null);
+      setGooglePhoneInput('');
     }
   }, [isOpen]);
+
+  const finishAuthSuccess = () => {
+    setEmail('');
+    setPassword('');
+    setGooglePhoneStep(null);
+    setGooglePhoneInput('');
+    if (onLoginSuccess) {
+      onLoginSuccess();
+    } else {
+      onClose();
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -73,13 +118,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
 
       const result = await loginCustomer({ email: cleanEmail, password });
       if (result.success) {
-        setEmail('');
-        setPassword('');
-        if (onLoginSuccess) {
-          onLoginSuccess();
-        } else {
-          onClose();
-        }
+        finishAuthSuccess();
       } else if (result.needsVerification) {
         setNeedsVerification(true);
         setError(t.auth_verify_required);
@@ -122,6 +161,55 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
     } else {
       setError(result.error);
     }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setResendMessage('');
+    setNeedsVerification(false);
+
+    const result = await loginWithGoogle();
+    if (!result.success) {
+      setError(result.error);
+      return;
+    }
+
+    if (result.needsPhone) {
+      setGooglePhoneStep(result.profilePreview || {});
+      setGooglePhoneInput('');
+      return;
+    }
+
+    finishAuthSuccess();
+  };
+
+  const handleGooglePhoneSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const cleanPhone = googlePhoneInput.trim();
+
+    if (!cleanPhone) {
+      setError(t.auth_fill_fields);
+      return;
+    }
+    if (!isValidCustomerPhone(cleanPhone)) {
+      setError(t.auth_phone_digits);
+      return;
+    }
+
+    const result = await completeGooglePhone(cleanPhone);
+    if (result.success) {
+      finishAuthSuccess();
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const handleCancelGooglePhone = async () => {
+    setError('');
+    await cancelIncompleteGoogleSignIn();
+    setGooglePhoneStep(null);
+    setGooglePhoneInput('');
   };
 
   const handleResend = async () => {
@@ -167,11 +255,56 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
           >
-            <button type="button" className="auth-modal-close" aria-label="Close" onClick={handleClose}>
-              <X size={20} />
-            </button>
+            {!isPhoneStepLocked && (
+              <button type="button" className="auth-modal-close" aria-label="Close" onClick={handleClose}>
+                <X size={20} />
+              </button>
+            )}
 
-            {verificationSentTo ? (
+            {googlePhoneStep ? (
+              <div className="auth-google-phone-step">
+                <h2>{t.auth_complete_phone_title}</h2>
+                <p>{t.auth_complete_phone_desc}</p>
+
+                {(googlePhoneStep.name || googlePhoneStep.email) && (
+                  <div className="auth-google-profile-chip">
+                    {googlePhoneStep.name && <strong>{googlePhoneStep.name}</strong>}
+                    {googlePhoneStep.email && <span>{googlePhoneStep.email}</span>}
+                  </div>
+                )}
+
+                {error && <div className="auth-error">{error}</div>}
+
+                <form className="auth-form" onSubmit={handleGooglePhoneSubmit}>
+                  <div className="auth-input-group">
+                    <Phone size={18} className="auth-input-icon" />
+                    <input
+                      type="tel"
+                      placeholder={t.auth_phone_placeholder}
+                      className="auth-input"
+                      value={googlePhoneInput}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/[^0-9+\-\s()]/g, '');
+                        if (val.length <= 18) setGooglePhoneInput(val);
+                      }}
+                      autoComplete="tel"
+                      autoFocus
+                      required
+                    />
+                  </div>
+
+                  <button type="submit" className="btn btn-primary auth-btn" disabled={loading}>
+                    {loading ? <Loader size={18} className="spin" /> : t.auth_save_continue}
+                  </button>
+                </form>
+
+                <div className="auth-toggle">
+                  <button type="button" className="auth-toggle-btn" onClick={handleCancelGooglePhone} disabled={loading}>
+                    {t.auth_cancel_google}
+                  </button>
+                </div>
+              </div>
+            ) : verificationSentTo ? (
               <div className="auth-verification-panel">
                 <div className="auth-verification-icon">
                   <CheckCircle2 size={36} />
@@ -216,6 +349,20 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
                     <span>{t.auth_resend_verification}</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className="auth-google-btn"
+                  onClick={handleGoogleSignIn}
+                  disabled={loading}
+                >
+                  <GoogleIcon />
+                  <span>{t.auth_google_btn}</span>
+                </button>
+
+                <div className="auth-divider">
+                  <span>{t.auth_or}</span>
+                </div>
 
                 <form className="auth-form" onSubmit={handleSubmit}>
                   {!isLoginView && (

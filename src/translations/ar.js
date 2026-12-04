@@ -40,6 +40,12 @@ const ar = {
   auth_resend_verification: 'إعادة إرسال رابط التفعيل',
   auth_verification_resent: 'تم إعادة إرسال رابط التفعيل! يرجى فحص بريدك ومجلد Spam/Junk.',
   auth_back_to_login: 'العودة لتسجيل الدخول',
+  auth_or: 'أو',
+  auth_google_btn: 'Continue with Google',
+  auth_complete_phone_title: 'أضف رقم الهاتف للتواصل',
+  auth_complete_phone_desc: 'يرجى إدخال رقم هاتفك للتواصل معك بخصوص طلباتك قبل المتابعة.',
+  auth_save_continue: 'حفظ والمتابعة',
+  auth_cancel_google: 'استخدام حساب آخر',
 
   // Product Card
   prod_out_of_stock: 'نفذ من المخزون',

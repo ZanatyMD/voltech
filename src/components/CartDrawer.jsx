@@ -34,13 +34,20 @@ function CartDrawer() {
 
   useEffect(() => {
     if (user && user.role !== 'admin') {
-      setCustomerName((prev) => prev || user.name || '');
-      setCustomerPhone((prev) => prev || user.phone || '');
+      setCustomerName(user.name || '');
+      setCustomerPhone(user.phone || '');
     } else if (!user) {
       setCustomerName('');
       setCustomerPhone('');
     }
-  }, [user, isCartOpen]);
+  }, [user?.uid, user?.name, user?.phone, user?.role]);
+
+  useEffect(() => {
+    if (isCartOpen && user && user.role !== 'admin') {
+      setCustomerName((prev) => prev || user.name || '');
+      setCustomerPhone((prev) => prev || user.phone || '');
+    }
+  }, [isCartOpen, user]);
 
   const handleCloseOverlay = useCallback(() => {
     if (showThankYou) {

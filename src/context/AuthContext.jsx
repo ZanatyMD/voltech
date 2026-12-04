@@ -1,8 +1,11 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
+  cancelIncompleteGoogleSignIn,
   clearPendingVerification,
+  completeGoogleRegistration,
   loginCustomer as loginCustomerAccount,
   loginWithCredentials,
+  loginWithGoogle as loginCustomerWithGoogle,
   logoutUser,
   registerCustomer as registerCustomerAccount,
   resendCustomerVerification,
@@ -74,6 +77,38 @@ export function AuthProvider({ children }) {
     }
   };
 
+  // Customer Google Sign-In
+  const loginWithGoogle = async () => {
+    setLoading(true);
+    try {
+      const result = await loginCustomerWithGoogle();
+      if (!result.needsPhone && result.user) {
+        setUser(result.user);
+      }
+      return result;
+    } catch (error) {
+      console.error('Google login error:', error);
+      return { success: false, error: error.message || 'Google sign-in failed' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Complete Google profile with mandatory phone number
+  const completeGooglePhone = async (phone) => {
+    setLoading(true);
+    try {
+      const customerUser = await completeGoogleRegistration({ phone });
+      setUser(customerUser);
+      return { success: true, user: customerUser };
+    } catch (error) {
+      console.error('Google phone completion error:', error);
+      return { success: false, error: error.message || 'Failed to save phone number' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const resendVerificationEmail = async () => {
     setLoading(true);
     try {
@@ -102,6 +137,9 @@ export function AuthProvider({ children }) {
         login,
         registerCustomer,
         loginCustomer,
+        loginWithGoogle,
+        completeGooglePhone,
+        cancelIncompleteGoogleSignIn,
         resendVerificationEmail,
         clearPendingVerification,
         logout,

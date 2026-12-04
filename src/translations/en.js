@@ -40,6 +40,12 @@ const en = {
   auth_resend_verification: 'Resend Verification Email',
   auth_verification_resent: 'Verification link resent! Check your inbox and Spam/Junk folder.',
   auth_back_to_login: 'Back to Login',
+  auth_or: 'OR',
+  auth_google_btn: 'Continue with Google',
+  auth_complete_phone_title: 'Add Contact Phone',
+  auth_complete_phone_desc: 'Please enter your phone number so we can contact you about your orders.',
+  auth_save_continue: 'Save & Continue',
+  auth_cancel_google: 'Use another account',
 
   // Product Card
   prod_out_of_stock: 'Out of Stock',
